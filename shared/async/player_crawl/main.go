@@ -15,11 +15,14 @@ type PlayerRequest struct {
 
 const queueName = "player_requests"
 
-func Register(numWorkers int) {
-	async.RegisterQueueWorker(queueName, numWorkers, process_queue)
+func Create() async.QueueWorker {
+	return async.QueueWorker{
+		QueueName: queueName,
+		Processer: process_queue,
+	}
 }
 
-func SendPlayerCrawlMessage(ch *amqp.Channel, membershipId int64) error {
+func SendMessage(ch *amqp.Channel, membershipId int64) error {
 	body, err := json.Marshal(PlayerRequest{
 		MembershipId: strconv.FormatInt(membershipId, 10),
 	})
