@@ -35,9 +35,10 @@ CREATE TABLE "api_access"."consumer" (
     CONSTRAINT "consumer_status_chk" CHECK ("status" IN ('active', 'suspended', 'revoked'))
 );
 
-CREATE INDEX "idx_consumer_owner_membership_id"
+-- A self-serve owner has exactly one consumer, so all of their keys share one quota and a suspension covers every key.
+CREATE UNIQUE INDEX "idx_consumer_self_serve_owner"
     ON "api_access"."consumer" ("owner_membership_id")
-    WHERE "owner_membership_id" IS NOT NULL;
+    WHERE "kind" = 'third_party' AND "owner_membership_id" IS NOT NULL;
 
 -- key_hash is the SHA-256 of the key. key_prefix is the first characters of the key for display and support lookups.
 -- origins NULL means any origin (server-side callers); otherwise the exact Origin values a browser caller may use.
