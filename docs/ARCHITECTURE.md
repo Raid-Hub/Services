@@ -58,18 +58,7 @@ RaidHub-Services/
 │   ├── refresh-view/           # Materialized view refresher (used by cron)
 │   ├── seed/                   # Database seeding utility
 │   └── update-skull-hashes/    # Manifest hash updates
-├── infrastructure/              # Infrastructure configuration (NO application code)
-│   ├── postgres/                # PostgreSQL infrastructure
-│   │   ├── migrations/          # Schema migrations
-│   │   ├── init/                # Database initialization scripts
-│   │   └── tools/               # Migration and seeding utilities
-│   ├── clickhouse/              # ClickHouse analytics database
-│   │   ├── migrations/          # ClickHouse schema migrations
-│   │   ├── views/               # Materialized views for analytics
-│   │   └── tools/               # ClickHouse utilities
-│   ├── cron/                    # Scheduled task configuration
-│   ├── prometheus/              # Monitoring configuration
-│   └── rabbitmq/                # Message queue configuration
+├── infrastructure/              # Cron container and manager only; datastores, compose and observability live in the infra repo
 ├── docs/                        # Architecture and API documentation
 ├── bin/                         # Built application binaries
 ├── volumes/                     # Docker persistent volumes
@@ -95,11 +84,7 @@ RaidHub-Services/
 
 ### 3. Infrastructure vs Application Code
 
-- **`infrastructure/`** contains ONLY configuration and tooling:
-  - Database schemas, migrations, and views
-  - Service configuration files
-  - Cron job definitions
-  - Migration and deployment tools
+- **`infrastructure/`** contains only the cron container and manager; database schemas, migrations, service configuration and cron job definitions live in the infra repo
 - **`lib/`** contains ONLY application logic:
   - Database connection management
   - Business domain logic

@@ -171,6 +171,19 @@ $DOCKER_COMPOSE_CMD down
 echo "✅ Services stopped"
 echo ""
 
+# Datastore config, migrations and the compose stack live in the infra repo
+INFRA_DIR="${RAIDHUB_INFRA_DIR:-../infra}"
+if [ ! -f "$INFRA_DIR/dev-stack/compose.yml" ]; then
+    echo "❌ infra repo not found at $INFRA_DIR"
+    echo "   git clone https://github.com/Raid-Hub/infra.git $INFRA_DIR  (or set RAIDHUB_INFRA_DIR)"
+    exit 1
+fi
+if ! command -v goose &> /dev/null; then
+    echo "❌ goose not found (brew install goose)"
+    exit 1
+fi
+export RAIDHUB_INFRA_DIR="$INFRA_DIR"
+
 # Start infrastructure services (postgres, clickhouse, rabbitmq, prometheus, loki, promtail, grafana)
 # Exclude app services (atlas, hermes, zeus)
 echo "🐳 Starting containerized infrastructure services..."
