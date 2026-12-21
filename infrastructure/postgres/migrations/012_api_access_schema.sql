@@ -4,7 +4,7 @@
 
 CREATE SCHEMA IF NOT EXISTS "api_access";
 
--- Scopes and per-minute budgets shared by every consumer on the tier. A heavy budget applies to unbounded-history routes.
+-- Scopes say what a consumer may access. Per-minute budgets say how much; the heavy budget covers unbounded-history routes.
 CREATE TABLE "api_access"."tier" (
     "id" TEXT PRIMARY KEY,
     "scopes" TEXT[] NOT NULL,
@@ -14,10 +14,10 @@ CREATE TABLE "api_access"."tier" (
 );
 
 INSERT INTO "api_access"."tier" ("id", "scopes", "requests_per_minute", "heavy_requests_per_minute") VALUES
-    ('public',      ARRAY['public:read'],                                   300,  30),
-    ('first_party', ARRAY['public:read', 'heavy:read', 'player:private'],   6000, 600),
-    ('bot',         ARRAY['public:read', 'heavy:read'],                     1200, 120),
-    ('admin',       ARRAY['public:read', 'heavy:read', 'admin:*'],          1200, 120);
+    ('public',      ARRAY['public:read'],                       300,  30),
+    ('first_party', ARRAY['public:read', 'player:private'],    6000, 600),
+    ('bot',         ARRAY['public:read'],                      1200, 120),
+    ('admin',       ARRAY['public:read', 'admin:*'],           1200, 120);
 
 -- Who a key belongs to. owner_membership_id is the verified Bungie membership id for self-serve consumers.
 CREATE TABLE "api_access"."consumer" (
