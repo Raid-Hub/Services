@@ -2,6 +2,7 @@ package cheat_detection
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/utils/logging"
@@ -307,14 +308,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 			"last_played":         data.Profile.DateLastPlayed.UTC().Format("15:04:05"),
 			"emblem_decisive":     GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < minCheatLevel,
 		})
-		// Update the player's cheat level in the database
-		_, err := postgres.DB.Exec(`
-			UPDATE player
-			SET cheat_level = GREATEST(cheat_level, $1)
-			WHERE membership_id = $2;
-		`, minCheatLevel, flag.MembershipId)
-
-		if err != nil {
+		if err := recordAutomaticCheatLevel(flag, minCheatLevel, cheaterAccountChance, bitFlags, data); err != nil {
 			logger.Warn(CHEAT_LEVEL_UPDATE_ERROR, err, map[string]any{
 				logging.MEMBERSHIP_ID: flag.MembershipId,
 			})
@@ -326,4 +320,33 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 	}
 
 	return minCheatLevel, cheaterAccountChance, bitFlags
+}
+
+func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterAccountChance float64, bitFlags uint64, data PlayerAccountData) error {
+	tx, err := postgres.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	_, err = RaiseCheatLevel(tx, []int64{flag.MembershipId}, CheatLevelChange{
+		NewLevel: level,
+		Source:   SourceAutomaticDetection,
+		Reason: fmt.Sprintf("%d flags in the last 60 days (A=%d B=%d C=%d D=%d) with account chance %.3f meet level %d",
+			flag.FlaggedCount, flag.FlagsA, flag.FlagsB, flag.FlagsC, flag.FlagsD, cheaterAccountChance, level),
+		Evidence: map[string]any{
+			"flag_count":             flag.FlaggedCount,
+			"flags_a":                flag.FlagsA,
+			"flags_b":                flag.FlagsB,
+			"flags_c":                flag.FlagsC,
+			"flags_d":                flag.FlagsD,
+			"cheater_account_chance": cheaterAccountChance,
+			"account_flags":          bitFlags,
+			"emblem_decisive":        GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < level,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
