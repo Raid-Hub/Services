@@ -55,6 +55,11 @@ jobs:
           go build -o /dev/null ./tools/...
           go build -o /dev/null ./infrastructure/cron/...
 
+      - name: Run tests
+        env:
+          ENV_PATH: ${{ github.workspace }}/.env
+        run: go test ./...
+
       - name: Start Docker services
         run: make infra
 
