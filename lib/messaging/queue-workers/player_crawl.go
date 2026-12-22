@@ -34,7 +34,7 @@ func PlayerCrawlTopic() processing.Topic {
 		ConsecutiveChecksUp:   1,
 		ConsecutiveChecksDown: 3,
 		BungieSystemDeps:      []string{"Destiny2", "D2Profiles", "Activities"},
-		MaxRetryCount:         5,
+		MaxRetryCount:         0, // Unlimited queue backoff (30m cap); CF blocks retry via delayed exchange
 		RetryDelay:            processing.ExponentialRetryDelay(5 * time.Minute),
 	}, processPlayerCrawl)
 }

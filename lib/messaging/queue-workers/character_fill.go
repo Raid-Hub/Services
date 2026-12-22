@@ -32,7 +32,7 @@ func CharacterFillTopic() processing.Topic {
 		ConsecutiveChecksUp:   1,
 		ConsecutiveChecksDown: 3,
 		BungieSystemDeps:      []string{"Destiny2", "D2Characters"},
-		MaxRetryCount:         4,
+		MaxRetryCount:         0,
 		RetryDelay:            processing.ExponentialRetryDelay(5 * time.Minute),
 	}, processCharacterFill)
 }
