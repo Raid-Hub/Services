@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -150,7 +151,11 @@ func main() {
 
 	db := postgres.DB
 
-	seedsDir := "infrastructure/postgres/seeds"
+	seedsDir := os.Getenv("SEEDS_DIR")
+	if seedsDir == "" {
+		logger.Fatal("SEEDS_DIR_NOT_SET", nil, nil)
+		return
+	}
 	seedFiles, err := getSeedFiles(seedsDir)
 	if err != nil {
 		logger.Fatal("FAILED_TO_GET_SEED_FILES", err, map[string]any{

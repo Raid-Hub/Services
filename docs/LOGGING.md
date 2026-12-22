@@ -586,7 +586,7 @@ When running services as native processes (not in Docker), Promtail won't collec
    export STDERR=/var/log/raidhub/errors.log
    ```
 
-2. **Update Promtail configuration** (`infrastructure/promtail/promtail.yml`) to read from filesystem instead of Docker:
+2. **Update Promtail configuration** (`observability/promtail/promtail.yml` in the infra repo) to read from filesystem instead of Docker:
 
    - Comment out the `docker_sd_configs` section
    - Uncomment and configure the `file_logs` job to point to your log file paths

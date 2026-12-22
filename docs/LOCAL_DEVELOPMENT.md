@@ -32,7 +32,7 @@ This repo targets **Go 1.25** (`go.mod`). When bringing up Docker Compose, datab
 
 **What happens:** Hermes (or messaging setup) fails with **`DELAYED_EXCHANGE_PLUGIN_NOT_ACTIVE`** or similar. The stock `rabbitmq:3.13-management` image does not ship the delayed message plugin.
 
-**What to do:** Use the **custom RabbitMQ image** built from `infrastructure/rabbitmq/Dockerfile`, which installs and enables `rabbitmq_delayed_message_exchange`. Compose in this repo is wired to build that image.
+**What to do:** Use the **custom RabbitMQ image** built from `datastores/rabbitmq/Dockerfile` in the infra repo, which installs and enables `rabbitmq_delayed_message_exchange`. Compose in this repo is wired to build that image.
 
 ## PostgreSQL bootstrap (`setup.sql`)
 
