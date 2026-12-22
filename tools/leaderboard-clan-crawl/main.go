@@ -494,7 +494,7 @@ func fetchClanMembersPage(ctx context.Context, groupId int64, page int) ([]bungi
 
 func refreshClanLeaderboard(ctx context.Context) error {
 	logger.Debug("REFRESHING_LEADERBOARDS", map[string]any{})
-	_, err := postgres.DB.ExecContext(ctx, `REFRESH MATERIALIZED VIEW leaderboard.clan_leaderboard WITH DATA`)
+	_, err := postgres.DB.ExecContext(ctx, `REFRESH MATERIALIZED VIEW CONCURRENTLY leaderboard.clan_leaderboard WITH DATA`)
 	return err
 }
 
