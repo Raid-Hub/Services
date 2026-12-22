@@ -209,7 +209,7 @@ make apps
 make cron
 
 # Or run manually
-./bin/process-missed-pgcrs [--gap] [--force] [--workers=<number>] [--retries=<number>]
+./bin/process-missed-pgcrs [--gap] [--force] [--report] [--limit=<number>] [--workers=<number>] [--retries=<number>]
 ./bin/manifest-downloader [--out=<dir>] [--force] [--disk]
 ./bin/leaderboard-clan-crawl [--top=<number>] [--reqs=<number>]
 ./bin/cheat-detection

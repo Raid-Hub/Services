@@ -185,6 +185,9 @@ These tools run on a schedule via system crontab:
 
 - `./bin/process-missed-pgcrs`: Process missed PGCRs
 - `./bin/process-missed-pgcrs --gap`: Process gaps in sequences
+- `./bin/process-missed-pgcrs --report [--limit=50]`: Print the spool size and the ids recorded in `core.missed_pgcr`, without changing anything
+
+An id still not found a week after it was missed is recorded in `core.missed_pgcr` and never retried; younger ids go back to the spool.
 
 #### Leaderboard Clan Crawl
 
