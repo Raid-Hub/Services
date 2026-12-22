@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/messaging/publishing"
 	"raidhub/lib/messaging/routing"
@@ -66,7 +67,14 @@ func main() {
 	})
 
 	postgres.Wait()
+	clickhouse.Wait()
 	publishing.Wait()
+
+	emblems, err := cheat_detection.LoadEmblemSignal(context.Background())
+	if err != nil {
+		logger.Warn("EMBLEM_SIGNAL_LOAD_ERROR", err, nil)
+		emblems = cheat_detection.NewEmblemSignal(nil)
+	}
 
 	// step 1: get all player instance flags and check their cheat levels
 	flags := make(chan cheat_detection.PlayerInstanceFlagStats)
@@ -79,7 +87,7 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for flag := range flags {
-				lvl, cheaterAccountProbability, cheaterFlags := cheat_detection.UpdatePlayerCheatLevel(flag)
+				lvl, cheaterAccountProbability, cheaterFlags := cheat_detection.UpdatePlayerCheatLevel(flag, emblems)
 
 				if lvl >= 0 {
 					mu.Lock()
@@ -136,7 +144,7 @@ func main() {
 	ctx := context.Background()
 	enqueueStart := time.Now()
 	var totalInstances int64
-	err := postgres.DB.QueryRow(
+	err = postgres.DB.QueryRow(
 		fmt.Sprintf(`SELECT COUNT(*) FROM (%s) AS instances`, level3PlusUncheckInstanceQuery),
 		cheat_detection.CheatCheckVersion,
 	).Scan(&totalInstances)
