@@ -17,6 +17,7 @@ const (
 	AccountFlagDLCs
 	AccountFlagGuardianRank
 	AccountFlagPrivateProfile
+	AccountFlagEmblem
 )
 
 func GetCheaterAccountFlagsStrings(flags uint64) []string {
@@ -45,28 +46,33 @@ func GetCheaterAccountFlagsStrings(flags uint64) []string {
 	if flags&AccountFlagPrivateProfile != 0 {
 		flagStrings = append(flagStrings, "PrivateProfile")
 	}
+	if flags&AccountFlagEmblem != 0 {
+		flagStrings = append(flagStrings, "Emblem")
+	}
 	return flagStrings
 }
 
 type PlayerAccountData struct {
-	MembershipId      int64
-	AgeInDays         float64
-	Clears            int
-	MembershipType    int
-	IconPath          string
-	BungieName        string
-	CurrentCheatLevel int
-	IsPrivate         bool
-	IsWhitelisted     bool
-	FlawlessRatio     float64
-	LowmanRatio       float64
-	SoloRatio         float64
-	Profile           *bungie.DestinyProfileComponent
+	MembershipId        int64
+	AgeInDays           float64
+	Clears              int
+	MembershipType      int
+	IconPath            string
+	BungieName          string
+	CurrentCheatLevel   int
+	IsPrivate           bool
+	IsWhitelisted       bool
+	FlawlessRatio       float64
+	LowmanRatio         float64
+	SoloRatio           float64
+	EmblemFactor        float64
+	ChanceWithoutEmblem float64
+	Profile             *bungie.DestinyProfileComponent
 }
 
 // perform some heuristics to determine if the player is a cheater based on history of their account,
 // should return the chance of a player being a cheater based on their profile
-func GetCheaterAccountChance(membershipId int64) (float64, uint64, PlayerAccountData) {
+func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64, uint64, PlayerAccountData) {
 	data := PlayerAccountData{
 		MembershipId: membershipId,
 	}
@@ -108,6 +114,16 @@ func GetCheaterAccountChance(membershipId int64) (float64, uint64, PlayerAccount
 		})
 		return -1, 0, data
 	}
+
+	wornEmblems, err := recentWornEmblems(membershipId)
+	if err != nil {
+		logger.Warn(PLAYER_INFO_ERROR, err, map[string]any{
+			logging.MEMBERSHIP_ID: membershipId,
+			logging.OPERATION:     "get_worn_emblems",
+		})
+		return -1, 0, data
+	}
+	data.EmblemFactor = emblems.Factor(wornEmblems)
 
 	result, err := bungie.Client.GetProfile(context.Background(), data.MembershipType, membershipId, []int{100})
 	if err != nil {
@@ -212,7 +228,11 @@ func GetCheaterAccountChance(membershipId int64) (float64, uint64, PlayerAccount
 		flags |= AccountFlagPrivateProfile
 	}
 
-	return cumulativeProbability(
+	if data.EmblemFactor > 0 {
+		flags |= AccountFlagEmblem
+	}
+
+	data.ChanceWithoutEmblem = cumulativeProbability(
 		ageFactor,
 		clearsFactor,
 		starClearsFactor,
@@ -221,7 +241,33 @@ func GetCheaterAccountChance(membershipId int64) (float64, uint64, PlayerAccount
 		dlcSeasonOwnershipFactor,
 		guardianRankFactor,
 		privateProfileFactor,
-	), flags, data
+	)
+	return cumulativeProbability(data.ChanceWithoutEmblem, data.EmblemFactor), flags, data
+}
+
+func recentWornEmblems(membershipId int64) ([]uint32, error) {
+	rows, err := postgres.DB.Query(`
+		SELECT DISTINCT ic.emblem_hash
+		FROM instance_character ic
+		JOIN instance i USING (instance_id)
+		WHERE ic.membership_id = $1
+			AND ic.emblem_hash IS NOT NULL
+			AND i.date_completed >= NOW() - INTERVAL '60 days'
+	`, membershipId)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var hashes []uint32
+	for rows.Next() {
+		var hash int64
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		hashes = append(hashes, uint32(hash))
+	}
+	return hashes, rows.Err()
 }
 
 // Determine the minimum cheat level based on the number of flags
@@ -244,8 +290,8 @@ func GetMinimumCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance flo
 	}
 }
 
-func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats) (int, float64, uint64) {
-	cheaterAccountChance, bitFlags, data := GetCheaterAccountChance(flag.MembershipId)
+func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal) (int, float64, uint64) {
+	cheaterAccountChance, bitFlags, data := GetCheaterAccountChance(flag.MembershipId, emblems)
 	if data.IsWhitelisted {
 		return -1, cheaterAccountChance, bitFlags
 	}
@@ -259,6 +305,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats) (int, float64, uint64)
 			"previous_level":      data.CurrentCheatLevel,
 			"new_level":           minCheatLevel,
 			"last_played":         data.Profile.DateLastPlayed.UTC().Format("15:04:05"),
+			"emblem_decisive":     GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < minCheatLevel,
 		})
 		// Update the player's cheat level in the database
 		_, err := postgres.DB.Exec(`
