@@ -1,0 +1,280 @@
+package cheat_detection
+
+import (
+	"testing"
+	"time"
+)
+
+func TestLegitimateClearIsNotFlagged(t *testing.T) {
+	instance := newInstance(1, Standard, 6, 400, true, cleanDate)
+
+	result, players := applyHeuristic(instance)
+
+	if result.Probability > Threshold {
+		t.Fatalf("instance probability = %v (%q), want <= %v", result.Probability, result.Explanation, Threshold)
+	}
+	for id, p := range players {
+		if p.Probability > Threshold {
+			t.Fatalf("player %d probability = %v (%q), want <= %v", id, p.Probability, p.Explanation, Threshold)
+		}
+	}
+}
+
+func TestFreshClearBelowMinimumPlayersIsFlagged(t *testing.T) {
+	// Leviathan fresh requires 4 players. A 3-player fresh clear reaching 0.995 is what lets
+	// BlacklistFlaggedInstances (>= 0.95) remove the clear from leaderboards.
+	instance := newInstance(1, Standard, 3, 400, true, cleanDate)
+
+	result, _ := applyHeuristic(instance)
+
+	if result.Probability < 0.95 {
+		t.Fatalf("probability = %v, want >= 0.95", result.Probability)
+	}
+	if !hasBits(result.Reason, LeviathanHeuristic.RaidBit|TooFewPlayersFresh) {
+		t.Fatalf("reason = %b, missing Leviathan|TooFewPlayersFresh", result.Reason)
+	}
+}
+
+func TestFreshClearAtMinimumPlayersIsNotFlaggedWhenChanceIsZero(t *testing.T) {
+	instance := newInstance(1, Standard, 4, 400, true, cleanDate)
+
+	result, _ := applyHeuristic(instance)
+
+	if result.Probability > Threshold {
+		t.Fatalf("probability = %v (%q), want <= %v", result.Probability, result.Explanation, Threshold)
+	}
+}
+
+func TestFlawlessRaisesLowmanChanceAboveFlagThreshold(t *testing.T) {
+	// Salvation's Edge 3-man fresh has a 0.03 base chance (under Threshold); flawless takes the
+	// square root, 0.17. A change to the flawless adjustment would stop flagging flawless lowmans.
+	plain := newInstance(14, Standard, 3, 600, true, cleanDate)
+	flawless := newInstance(14, Standard, 3, 600, true, cleanDate)
+	flawless.Flawless = ptr(true)
+
+	plainResult, _ := applyHeuristic(plain)
+	flawlessResult, _ := applyHeuristic(flawless)
+
+	if plainResult.Probability > Threshold {
+		t.Fatalf("non-flawless 3-man probability = %v, want <= %v", plainResult.Probability, Threshold)
+	}
+	if flawlessResult.Probability <= Threshold || !hasBits(flawlessResult.Reason, UnlikelyLowman) {
+		t.Fatalf("flawless 3-man probability = %v reason = %b, want flagged UnlikelyLowman", flawlessResult.Probability, flawlessResult.Reason)
+	}
+}
+
+func TestFastTwoPlayerCheckpointIsFlaggedButSlowOneIsNot(t *testing.T) {
+	// Vault of Glass 2-man checkpoint has a 1:45 floor.
+	fast := newInstance(9, Standard, 2, 100, false, cleanDate)
+	fast.DurationSeconds = 60
+	for i := range fast.Players {
+		fast.Players[i].TimePlayedSeconds = 60
+		fast.Players[i].Characters[0].TimePlayedSeconds = 60
+	}
+	slow := newInstance(9, Standard, 2, 100, false, cleanDate)
+
+	fastResult, _ := applyHeuristic(fast)
+	slowResult, _ := applyHeuristic(slow)
+
+	if fastResult.Probability <= Threshold || !hasBits(fastResult.Reason, FastLowmanCheckpoint) {
+		t.Fatalf("fast checkpoint probability = %v reason = %b, want flagged FastLowmanCheckpoint", fastResult.Probability, fastResult.Reason)
+	}
+	if hasBits(slowResult.Reason, FastLowmanCheckpoint) {
+		t.Fatalf("slow checkpoint reason = %b, must not carry FastLowmanCheckpoint", slowResult.Reason)
+	}
+}
+
+func TestSoloFreshMasterVoGIsPossibleOnlyFromFirstVerifiedClear(t *testing.T) {
+	// Before 2025-10-07 a solo fresh Master VoG is treated as impossible (0.995); after it, 0.25.
+	before := newInstance(9, Master, 1, 1500, true, time.Date(2025, time.October, 6, 12, 0, 0, 0, time.UTC))
+	after := newInstance(9, Master, 1, 1500, true, time.Date(2025, time.October, 8, 12, 0, 0, 0, time.UTC))
+
+	beforeResult, _ := applyHeuristic(before)
+	afterResult, _ := applyHeuristic(after)
+
+	if beforeResult.Probability < 0.99 || !hasBits(beforeResult.Reason, TooFewPlayersFresh) {
+		t.Fatalf("pre-window solo probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", beforeResult.Probability, beforeResult.Reason)
+	}
+	if afterResult.Probability >= 0.99 || hasBits(afterResult.Reason, TooFewPlayersFresh) {
+		t.Fatalf("post-window solo probability = %v reason = %b, want below the impossible tier", afterResult.Probability, afterResult.Reason)
+	}
+	if !hasBits(afterResult.Reason, UnlikelyLowman|Solo) {
+		t.Fatalf("post-window solo reason = %b, want UnlikelyLowman|Solo", afterResult.Reason)
+	}
+}
+
+func TestBubblePushOffWindowSkipsLowmanOnlyWhereTheGlitchApplied(t *testing.T) {
+	inWindow := time.Date(2026, time.June, 20, 12, 0, 0, 0, time.UTC)
+	afterPatch := time.Date(2026, time.June, 24, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		activity int
+		version  int
+		fresh    bool
+		players  int
+		date     time.Time
+		flagged  bool
+	}{
+		{"desert perpetual fresh inside window is skipped", 15, Standard, true, 1, inWindow, false},
+		{"desert perpetual fresh after the patch is flagged", 15, Standard, true, 1, afterPatch, true},
+		{"vault of glass checkpoint inside window is skipped", 9, Standard, false, 1, inWindow, false},
+		{"vault of glass fresh inside window is still flagged", 9, Standard, true, 1, inWindow, true},
+		{"pantheon 2 insurrection prime inside window is skipped", 102, pantheonVersionInsurrectionPrimeRevolutionary, true, 1, inWindow, false},
+		{"pantheon 2 calus inside window is still flagged", 102, pantheonVersionCalusResplendent, true, 1, inWindow, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			instance := newInstance(tt.activity, tt.version, tt.players, 1500, tt.fresh, tt.date)
+
+			result, _ := applyHeuristic(instance)
+
+			got := hasBits(result.Reason, TooFewPlayersFresh) || hasBits(result.Reason, TooFewPlayersCheckpoint) || hasBits(result.Reason, UnlikelyLowman)
+			if got != tt.flagged {
+				t.Fatalf("lowman flagged = %v (reason %b, probability %v), want %v", got, result.Reason, result.Probability, tt.flagged)
+			}
+		})
+	}
+}
+
+func TestMorgethSurpassingNeverFlagsLowman(t *testing.T) {
+	instance := newInstance(102, pantheonVersionMorgethSurpassing, 1, 1500, true, cleanDate)
+
+	result, _ := applyHeuristic(instance)
+
+	if hasBits(result.Reason, TooFewPlayersFresh) || hasBits(result.Reason, UnlikelyLowman) {
+		t.Fatalf("reason = %b, finisher knock-off solo clears must not be lowman-flagged", result.Reason)
+	}
+}
+
+func TestKnownProblemWindowsProduceNoFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		date time.Time
+	}{
+		{"craftening", crafteningStart.Add(time.Hour)},
+		{"quickfang", quickfangStart.Add(time.Hour)},
+		{"bow mod", bowModStart.Add(time.Hour)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			instance := newInstance(1, Standard, 3, 400, true, tt.date)
+
+			result, players := applyHeuristic(instance)
+
+			if result.Probability != 0 || len(players) != 0 {
+				t.Fatalf("probability = %v players = %d, want an empty result inside the window", result.Probability, len(players))
+			}
+		})
+	}
+
+	outside := newInstance(1, Standard, 3, 400, true, crafteningEnd.Add(24*time.Hour))
+	if result, _ := applyHeuristic(outside); result.Probability <= Threshold {
+		t.Fatalf("clear a day after the window probability = %v, want flagged", result.Probability)
+	}
+}
+
+func TestIncompleteLastWishAndKingsFallAreSkipped(t *testing.T) {
+	for _, activity := range []int{4, 11} {
+		instance := newInstance(activity, Standard, 6, 400, false, cleanDate)
+		instance.Completed = false
+
+		result, players := applyHeuristic(instance)
+
+		if result.Probability != 0 || len(players) != 0 {
+			t.Fatalf("activity %d: probability = %v players = %d, want an empty result", activity, result.Probability, len(players))
+		}
+	}
+
+	other := newInstance(1, Standard, 6, 400, false, cleanDate)
+	other.Completed = false
+	if _, players := applyHeuristic(other); len(players) == 0 {
+		t.Fatal("incomplete Leviathan must still be evaluated per player")
+	}
+}
+
+func TestTimeDilationFlagsMeasuredTimeShorterThanPlayedTime(t *testing.T) {
+	dilated := newInstance(1, Standard, 6, 400, false, cleanDate)
+	for i := range dilated.Players {
+		dilated.Players[i].TimePlayedSeconds = 300
+		dilated.Players[i].Characters[0].TimePlayedSeconds = 300
+	}
+	sentinel := newInstance(1, Standard, 6, 400, false, cleanDate)
+	for i := range sentinel.Players {
+		sentinel.Players[i].TimePlayedSeconds = 300
+		sentinel.Players[i].Characters[0].TimePlayedSeconds = 32767
+	}
+
+	dilatedResult, _ := applyHeuristic(dilated)
+	sentinelResult, _ := applyHeuristic(sentinel)
+
+	if !hasBits(dilatedResult.Reason, TimeDilation) {
+		t.Fatalf("reason = %b, want TimeDilation when players were present for a fraction of the run", dilatedResult.Reason)
+	}
+	if hasBits(sentinelResult.Reason, TimeDilation) {
+		t.Fatalf("reason = %b, the 32767 time-played sentinel must not be read as time dilation", sentinelResult.Reason)
+	}
+}
+
+func TestInstanceLowmanFlagImplicatesCarriesButNotAPassenger(t *testing.T) {
+	instance := newInstance(1, Standard, 3, 400, true, cleanDate)
+	passenger := &instance.Players[2]
+	passenger.TimePlayedSeconds = 20
+	passenger.Characters[0].Kills = 0
+	passenger.Characters[0].TimePlayedSeconds = 20
+
+	_, players := applyHeuristic(instance)
+
+	for _, id := range []int64{instance.Players[0].MembershipId, instance.Players[1].MembershipId} {
+		p := players[id]
+		if p.Probability <= Threshold || !hasBits(p.Reason, TooFewPlayersFresh) {
+			t.Fatalf("carry %d probability = %v reason = %b, want flagged TooFewPlayersFresh", id, p.Probability, p.Reason)
+		}
+	}
+	if p := players[passenger.MembershipId]; p.Probability > Threshold {
+		t.Fatalf("passenger probability = %v (%q), want <= %v", p.Probability, p.Explanation, Threshold)
+	}
+}
+
+func TestOneCheaterFlagsThePlayerButTwoFlagTheInstance(t *testing.T) {
+	build := func(cheaters int) *Instance {
+		instance := newInstance(1, Standard, 6, 400, false, cleanDate)
+		for i := 0; i < cheaters; i++ {
+			p := &instance.Players[i]
+			p.TimePlayedSeconds = 600
+			c := &p.Characters[0]
+			c.Kills, c.GrenadeKills, c.TimePlayedSeconds = 3000, 2000, 600
+		}
+		return instance
+	}
+
+	oneInstance, onePlayers := applyHeuristic(build(1))
+	twoInstance, twoPlayers := applyHeuristic(build(2))
+
+	if p := onePlayers[1000]; p.Probability <= Threshold || !hasBits(p.Reason, PlayerTotalKills|PlayerGrenadeKills) {
+		t.Fatalf("lone cheater probability = %v reason = %b, want flagged for kills and grenades", p.Probability, p.Reason)
+	}
+	if oneInstance.Probability > Threshold || hasBits(oneInstance.Reason, TwoPlusCheaters) {
+		t.Fatalf("one cheater flagged the whole instance: probability = %v reason = %b", oneInstance.Probability, oneInstance.Reason)
+	}
+	if twoInstance.Probability <= Threshold || !hasBits(twoInstance.Reason, TwoPlusCheaters) {
+		t.Fatalf("two cheaters: probability = %v reason = %b, want instance flagged TwoPlusCheaters", twoInstance.Probability, twoInstance.Reason)
+	}
+	if twoPlayers[1005].Probability > Threshold {
+		t.Fatalf("bystander probability = %v, want <= %v", twoPlayers[1005].Probability, Threshold)
+	}
+}
+
+func TestSoloResultIsMergedOntoTheOnlyPlayer(t *testing.T) {
+	instance := newInstance(9, Master, 1, 1500, true, time.Date(2025, time.October, 6, 12, 0, 0, 0, time.UTC))
+
+	result, players := applyHeuristic(instance)
+
+	p, ok := players[instance.Players[0].MembershipId]
+	if !ok || len(players) != 1 {
+		t.Fatalf("players = %v, want exactly the solo player", players)
+	}
+	if p.Probability != result.Probability || !hasBits(p.Reason, Solo) || !hasBits(result.Reason, Solo) {
+		t.Fatalf("player %v / instance %v disagree for a solo clear", p, result)
+	}
+}
