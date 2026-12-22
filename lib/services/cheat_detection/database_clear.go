@@ -2,6 +2,7 @@ package cheat_detection
 
 import (
 	"database/sql"
+	"fmt"
 	"time"
 
 	"raidhub/lib/database/postgres"
@@ -211,7 +212,12 @@ func ClearFlagsByBitmap(bitmap uint64, earliestDate time.Time, currentVersion st
 			return result, err
 		}
 
-		if _, err := tx.Exec(`UPDATE player SET cheat_level = 0 WHERE membership_id = ANY($1)`, pq.Array(result.ResetPlayerIds)); err != nil {
+		if _, err := LowerCheatLevel(tx, result.ResetPlayerIds, CheatLevelChange{
+			NewLevel: 0,
+			Source:   SourceClearFlags,
+			Reason:   fmt.Sprintf("No flags remain after clearing flags from cheat check versions other than %s", currentVersion),
+			Evidence: map[string]any{"current_version": currentVersion},
+		}); err != nil {
 			return result, err
 		}
 	}
@@ -271,7 +277,12 @@ func ClearPlayerFlagsAndBlacklists(membershipId int64, currentVersion string, wh
 		return result, err
 	}
 
-	if _, err := tx.Exec(`UPDATE player SET cheat_level = 0 WHERE membership_id = $1`, membershipId); err != nil {
+	if _, err := LowerCheatLevel(tx, []int64{membershipId}, CheatLevelChange{
+		NewLevel: 0,
+		Source:   SourceClearPlayer,
+		Reason:   fmt.Sprintf("Player cleared of flags from cheat check versions other than %s and of automatic blacklists", currentVersion),
+		Evidence: map[string]any{"current_version": currentVersion, "whitelisted": whitelist},
+	}); err != nil {
 		return result, err
 	}
 	result.CheatLevelReset = result.CheatLevelBefore > 0
