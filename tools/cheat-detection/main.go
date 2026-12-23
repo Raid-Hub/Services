@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"os"
 	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/messaging/publishing"
@@ -27,6 +29,8 @@ var logger = logging.NewLogger("cheat-detection")
 
 const (
 	numBungieWorkers = 15
+	// The daily run only needs recent days; a wider window is a one-off backfill via -bot-since.
+	defaultBotWindow = 30 * 24 * time.Hour
 	// Minor cheat-check bumps (beta-2.2.x) share heuristics; aggregate flags across the whole line for cheat-level promotion.
 	versionPrefix = "beta-2.2"
 )
@@ -57,6 +61,19 @@ type LevelsDTO struct {
 }
 
 func main() {
+	botSince := flag.String("bot-since", "", "start date (YYYY-MM-DD) of the bot detection window; defaults to the last 30 days")
+	flag.Parse()
+
+	detector := cheat_detection.BotDetector{Since: time.Now().Add(-defaultBotWindow)}
+	if *botSince != "" {
+		since, err := time.Parse("2006-01-02", *botSince)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "invalid -bot-since %q: %v\n", *botSince, err)
+			os.Exit(2)
+		}
+		detector.Since = since
+	}
+
 	flushSentry, recoverSentry := logger.InitSentry()
 	defer flushSentry()
 	defer recoverSentry()
@@ -137,6 +154,24 @@ func main() {
 		"level_2":       levelCounts[2],
 		"level_3":       levelCounts[3],
 		"level_4":       levelCounts[4],
+	})
+
+	// step 1b: raise players whose clears follow a bot pattern; they accumulate no instance flags
+	botStart := time.Now()
+	botPlayers, err := detector.FindBotPlayers(context.Background())
+	if err != nil {
+		logger.Warn("BOT_DETECTION_ERROR", err, map[string]any{logging.OPERATION: "find_bot_players"})
+	}
+	botRaised, err := detector.RaiseBotLevels(botPlayers)
+	if err != nil {
+		logger.Warn("BOT_DETECTION_ERROR", err, map[string]any{logging.OPERATION: "raise_bot_levels"})
+	}
+	logger.Info("BOT_DETECTION_SUMMARY", map[string]any{
+		"since":         detector.Since.UTC().Format("2006-01-02"),
+		"candidates":    len(botPlayers),
+		"raised_level2": botRaised[2],
+		"raised_level3": botRaised[3],
+		"elapsed":       time.Since(botStart).String(),
 	})
 
 	// step 2: enqueue level 3+ instance rechecks for Hermes (instance_cheat_check queue).
