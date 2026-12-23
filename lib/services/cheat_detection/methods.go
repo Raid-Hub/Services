@@ -18,8 +18,9 @@ var patch970Reset = time.Date(2026, time.June, 9, 17, 0, 0, 0, time.UTC)
 // mechanics with the universal cannon glitch (a full active-effects table stops wipe mechanics from applying)
 // and the perk overload glitch (tetherable desync clones). Neither shows in a PGCR, so a smaller team is not evidence.
 const (
-	firstGlitchEraRaid = 4
-	lastGlitchEraRaid  = 14
+	firstGlitchEraRaid  = 4
+	lastGlitchEraRaid   = 14
+	pantheon2ActivityId = 102
 )
 
 // Per-raid floors for glitch-era solo and duo checkpoint clears, set below the fastest 0.5% observed on prod since the
@@ -35,6 +36,8 @@ var glitchEraCheckpointFloor = map[int8]time.Duration{
 	12: 60 * time.Second,
 	13: 30 * time.Second,
 	14: 60 * time.Second,
+	// Pantheon 2.0: fastest 1% of solo and duo checkpoint clears is 56 to 111 seconds across its versions.
+	pantheon2ActivityId: 30 * time.Second,
 }
 
 func (h ActivityHeuristic) glitchEraCheckpointLowman() []LowmanData {
@@ -153,7 +156,8 @@ func (h ActivityHeuristic) applyFreshLowman(instance *Instance) (float64, uint64
 
 func (h ActivityHeuristic) isGlitchEraCheckpoint(instance *Instance) bool {
 	return instance.Completed && (instance.Fresh == nil || !*instance.Fresh) &&
-		h.ActivityId >= firstGlitchEraRaid && h.ActivityId <= lastGlitchEraRaid && instance.DateCompleted.After(patch970Reset)
+		((h.ActivityId >= firstGlitchEraRaid && h.ActivityId <= lastGlitchEraRaid) || h.ActivityId == pantheon2ActivityId) &&
+		instance.DateCompleted.After(patch970Reset)
 }
 
 func (h ActivityHeuristic) applyCheckpointLowman(instance *Instance) (float64, uint64, string) {
