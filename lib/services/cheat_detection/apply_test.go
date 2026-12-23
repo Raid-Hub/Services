@@ -531,3 +531,15 @@ func TestKnownStrategyWindowStillFlagsAFullTeamClearWithNoKills(t *testing.T) {
 		t.Fatalf("full team zero kill clear inside the window reason = %b, want TotalInstanceKills", result.Reason)
 	}
 }
+
+func TestSoloPantheon2CheckpointIsNotImpossibleAfterTheReset(t *testing.T) {
+	before, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionCalusResplendent, 1, 80, false, beforePatch970), 200))
+	after, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionCalusResplendent, 1, 80, false, afterPatch970), 200))
+
+	if before.Probability < 0.99 || !hasBits(before.Reason, TooFewPlayersCheckpoint) {
+		t.Fatalf("solo Pantheon 2 checkpoint before the reset probability = %v reason = %b, want >= 0.99 with TooFewPlayersCheckpoint", before.Probability, before.Reason)
+	}
+	if hasBits(after.Reason, TooFewPlayersCheckpoint) || after.Probability > Threshold {
+		t.Fatalf("solo Pantheon 2 checkpoint after the reset probability = %v reason = %b (%q), want unflagged", after.Probability, after.Reason, after.Explanation)
+	}
+}
