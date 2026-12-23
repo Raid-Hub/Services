@@ -353,3 +353,58 @@ func TestDuoFreshGardenOfSalvationIsPossibleOnlyFromFirstEncounterClip(t *testin
 		t.Fatalf("duo fresh after the first clip probability = %v reason = %b, want below the impossible tier", after.Probability, after.Reason)
 	}
 }
+
+func TestFarmedFreshDesertPerpetualClearWithNoKillsFlagsEveryFinisher(t *testing.T) {
+	instance := withDuration(newInstance(15, Standard, 6, 0, true, cleanDate), 175)
+	instance.Players[5].Finished = false
+
+	_, players := applyHeuristic(instance)
+
+	for _, p := range instance.Players[:5] {
+		if got := players[p.MembershipId]; got.Probability <= Threshold || !hasBits(got.Reason, TotalInstanceKills) {
+			t.Fatalf("finisher %d probability = %v reason = %b, want flagged TotalInstanceKills", p.MembershipId, got.Probability, got.Reason)
+		}
+	}
+	if got := players[instance.Players[5].MembershipId]; got.Probability > players[instance.Players[0].MembershipId].Probability/2 {
+		t.Fatalf("player who did not finish probability = %v, want well below a finisher", got.Probability)
+	}
+}
+
+func TestFreshDesertPerpetualClearWithOrdinaryKillsIsNotFlaggedForAPlayerWhoDidNotFight(t *testing.T) {
+	instance := newInstance(15, Standard, 6, 120, true, cleanDate)
+	idle := &instance.Players[5]
+	idle.Characters[0].Kills = 0
+
+	_, players := applyHeuristic(instance)
+
+	if got := players[idle.MembershipId]; got.Probability > Threshold {
+		t.Fatalf("idle player probability = %v (%q), want <= %v", got.Probability, got.Explanation, Threshold)
+	}
+}
+
+func TestCheckpointCompletionWithAFewKillsDoesNotFlagPlayersForKills(t *testing.T) {
+	instance := withDuration(newInstance(9, Standard, 3, 0, false, cleanDate), 100)
+
+	_, players := applyHeuristic(instance)
+
+	for id, p := range players {
+		if hasBits(p.Reason, TotalInstanceKills) {
+			t.Fatalf("player %d reason = %b (%q), want no TotalInstanceKills for a short checkpoint completion", id, p.Reason, p.Explanation)
+		}
+	}
+}
+
+func TestPantheonClearWithNoKillsIsNotFlagged(t *testing.T) {
+	instance := withDuration(newInstance(102, Standard, 6, 0, true, cleanDate), 150)
+
+	result, players := applyHeuristic(instance)
+
+	if hasBits(result.Reason, TotalInstanceKills) {
+		t.Fatalf("instance reason = %b, want no TotalInstanceKills for an activity with no kill floor", result.Reason)
+	}
+	for id, p := range players {
+		if hasBits(p.Reason, TotalInstanceKills) {
+			t.Fatalf("player %d reason = %b, want no TotalInstanceKills", id, p.Reason)
+		}
+	}
+}

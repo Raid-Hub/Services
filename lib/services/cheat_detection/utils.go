@@ -111,3 +111,12 @@ func participationCurve(playerCount int, playerTotalKills int, totalInstanceKill
 	x0 := 3.0 + (-0.45 * float64(6-adjPcount))
 	return buildLogisticCurve(k, x0)(max(0, participationComparedToExpectedRatio) * (2.5 * participationPercentage))
 }
+
+// presenceParticipation is how fully a finisher shares blame for a run that no player actually fought:
+// 1 at an equal share of the team's time played, less for a player who was only briefly present.
+func presenceParticipation(playerCount int, playerFinished bool, playerTimePlayedSeconds int, totalTimeForAllPlayers int) float64 {
+	if !playerFinished || playerCount < 2 || totalTimeForAllPlayers <= 0 {
+		return 0
+	}
+	return min(1, float64(playerTimePlayedSeconds)*float64(playerCount)/float64(totalTimeForAllPlayers))
+}
