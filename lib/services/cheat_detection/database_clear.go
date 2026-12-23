@@ -91,6 +91,16 @@ func finishClear(tx *sql.Tx, apply bool) error {
 	return tx.Rollback()
 }
 
+// deleteAutomaticStandingForPlayers removes the players' rows on instances blacklisted by the automated checks.
+func deleteAutomaticStandingForPlayers(tx *sql.Tx, membershipIds []int64) (int64, error) {
+	return execRowsAffected(tx, `
+		DELETE FROM blacklist_instance_player bip
+		USING blacklist_instance bi
+		WHERE bip.instance_id = bi.instance_id
+			AND bip.membership_id = ANY($1)
+			AND bi.report_source IN `+automaticBlacklistSources, pq.Array(membershipIds))
+}
+
 // deleteCascadeBlacklistsForPlayers removes the instance blacklists that were created only because
 // one of the given players was blacklisted.
 func deleteCascadeBlacklistsForPlayers(tx *sql.Tx, membershipIds []int64) (int64, error) {
@@ -196,12 +206,7 @@ func ClearFlagsByBitmap(bitmap uint64, earliestDate time.Time, currentVersion st
 	}
 
 	if len(result.ResetPlayerIds) > 0 {
-		standingDeleted, err := execRowsAffected(tx, `
-			DELETE FROM blacklist_instance_player bip
-			USING blacklist_instance bi
-			WHERE bip.instance_id = bi.instance_id
-				AND bip.membership_id = ANY($1)
-				AND bi.report_source IN `+automaticBlacklistSources, pq.Array(result.ResetPlayerIds))
+		standingDeleted, err := deleteAutomaticStandingForPlayers(tx, result.ResetPlayerIds)
 		if err != nil {
 			return result, err
 		}

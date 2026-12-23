@@ -400,10 +400,10 @@ func GetPlayerNames(membershipIds []int64) ([]string, error) {
 		return []string{}, nil
 	}
 	rows, err := postgres.DB.Query(`
-		SELECT bungie_name
+		SELECT COALESCE(bungie_name, membership_id::text) AS name
 		FROM player
 		WHERE membership_id = ANY($1)
-		ORDER BY bungie_name
+		ORDER BY name
 	`, pq.Array(membershipIds))
 	if err != nil {
 		return nil, err
