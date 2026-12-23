@@ -271,12 +271,8 @@ func recentWornEmblems(membershipId int64) ([]uint32, error) {
 	return hashes, rows.Err()
 }
 
-// Determine the minimum cheat level from the instance flags and the pattern of the player's clears
+// Determine the minimum cheat level based on the number of flags
 func GetMinimumCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance float64) int {
-	return max(flagCheatLevel(flag, cheaterAccountChance), botCheatLevel(flag.BotDays))
-}
-
-func flagCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance float64) int {
 	flagsA := flag.FlagsA
 	flagsB := flag.FlagsB + flagsA
 	flagsC := flag.FlagsC + flagsB
@@ -336,15 +332,14 @@ func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterA
 	_, err = RaiseCheatLevel(tx, []int64{flag.MembershipId}, CheatLevelChange{
 		NewLevel: level,
 		Source:   SourceAutomaticDetection,
-		Reason: fmt.Sprintf("%d flags in the last 60 days (A=%d B=%d C=%d D=%d) and %d bot days with account chance %.3f meet level %d",
-			flag.FlaggedCount, flag.FlagsA, flag.FlagsB, flag.FlagsC, flag.FlagsD, flag.BotDays, cheaterAccountChance, level),
+		Reason: fmt.Sprintf("%d flags in the last 60 days (A=%d B=%d C=%d D=%d) with account chance %.3f meet level %d",
+			flag.FlaggedCount, flag.FlagsA, flag.FlagsB, flag.FlagsC, flag.FlagsD, cheaterAccountChance, level),
 		Evidence: map[string]any{
 			"flag_count":             flag.FlaggedCount,
 			"flags_a":                flag.FlagsA,
 			"flags_b":                flag.FlagsB,
 			"flags_c":                flag.FlagsC,
 			"flags_d":                flag.FlagsD,
-			"bot_days":               flag.BotDays,
 			"cheater_account_chance": cheaterAccountChance,
 			"account_flags":          bitFlags,
 			"emblem_decisive":        GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < level,

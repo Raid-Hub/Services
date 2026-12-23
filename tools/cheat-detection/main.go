@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
-	"os"
 	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/messaging/publishing"
@@ -29,10 +27,8 @@ var logger = logging.NewLogger("cheat-detection")
 
 const (
 	numBungieWorkers = 15
-	// The daily run only needs recent days; a wider window is a one-off backfill via -bot-since.
-	defaultBotWindow = 30 * 24 * time.Hour
-	// Minor cheat-check bumps (beta-2.2.x) share heuristics; aggregate flags across the whole line for cheat-level promotion.
-	versionPrefix = "beta-2.2"
+	// Cheat-check bumps within beta-2 share most heuristics; aggregate flags across the whole line for cheat-level promotion.
+	versionPrefix = "beta-2."
 )
 
 // Instances played by level 3+ accounts that have not yet been checked at the current version.
@@ -61,19 +57,6 @@ type LevelsDTO struct {
 }
 
 func main() {
-	botSince := flag.String("bot-since", "", "start date (YYYY-MM-DD) of the bot detection window; defaults to the last 30 days")
-	flag.Parse()
-
-	botSignal := cheat_detection.BotSignal{Since: time.Now().Add(-defaultBotWindow)}
-	if *botSince != "" {
-		since, err := time.Parse("2006-01-02", *botSince)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "invalid -bot-since %q: %v\n", *botSince, err)
-			os.Exit(2)
-		}
-		botSignal.Since = since
-	}
-
 	flushSentry, recoverSentry := logger.InitSentry()
 	defer flushSentry()
 	defer recoverSentry()
@@ -93,19 +76,7 @@ func main() {
 		emblems = cheat_detection.NewEmblemSignal(nil)
 	}
 
-	botStart := time.Now()
-	botPlayers, err := botSignal.FindBotPlayers(context.Background())
-	if err != nil {
-		logger.Warn("BOT_SIGNAL_LOAD_ERROR", err, nil)
-		botPlayers = nil
-	}
-	logger.Info("BOT_SIGNAL_LOADED", map[string]any{
-		"since":      botSignal.Since.UTC().Format("2006-01-02"),
-		"candidates": len(botPlayers),
-		"elapsed":    time.Since(botStart).String(),
-	})
-
-	// step 1: get all player instance flags and bot players and check their cheat levels
+	// step 1: get all player instance flags and check their cheat levels
 	flags := make(chan cheat_detection.PlayerInstanceFlagStats)
 
 	wg := sync.WaitGroup{}
@@ -145,13 +116,7 @@ func main() {
 		); err != nil {
 			logger.Warn("ROW_SCAN_ERROR", err, nil)
 		}
-		flag.BotDays = botPlayers[flag.MembershipId].BotDays
-		delete(botPlayers, flag.MembershipId)
 		flags <- flag
-	}
-	// bots with no instance flags would otherwise never be checked
-	for _, bot := range botPlayers {
-		flags <- cheat_detection.PlayerInstanceFlagStats{MembershipId: bot.MembershipId, BotDays: bot.BotDays}
 	}
 	close(flags)
 	wg.Wait()
