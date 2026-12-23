@@ -48,8 +48,8 @@ func (h ActivityHeuristic) glitchEraCheckpointLowman() []LowmanData {
 	}
 }
 
-// First verified solo flawless Master Vault of Glass full runs after the 9.7.0 reset (TheSnazzzyRock stream, 2026-11-28).
-var soloFreshVaultOfGlassGlitchEra = time.Date(2026, time.November, 28, 0, 0, 0, 0, time.UTC)
+// First verified solo flawless Vault of Glass full clear after the 9.7.0 reset: Vezzl, instance 17277910048, published 2026-11-14 03:35 UTC.
+var soloFreshVaultOfGlassGlitchEra = time.Date(2026, time.November, 14, 3, 13, 0, 0, time.UTC)
 
 var duoGardenOfSalvationFirstEncounter = time.Date(2026, time.September, 21, 9, 35, 0, 0, time.UTC)
 
