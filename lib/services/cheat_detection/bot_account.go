@@ -1,9 +1,11 @@
 package cheat_detection
 
 import (
+	"context"
 	"fmt"
 	"time"
 
+	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
 
 	"github.com/lib/pq"
@@ -133,4 +135,70 @@ func (s BotSignal) Evaluates(flag PlayerInstanceFlagStats, now time.Time) bool {
 	}
 	score, err := s.Score(flag.MembershipId, now)
 	return err == nil && score.Probability >= botWaiverProbability
+}
+
+// Only accounts with enough runs and a chained share past the floor can score above zero, so they are the only ones worth scoring.
+const botCandidatesQuery = `
+	WITH busy AS (
+		SELECT pid AS m
+		FROM instance
+		ARRAY JOIN players.membership_id AS pid, players.completed AS player_completed
+		WHERE completed = 1 AND player_completed = 1 AND date_completed >= ? AND date_completed <= now()
+		GROUP BY m
+		HAVING count() >= ?
+	), runs AS (
+		SELECT pid AS m, date_started, date_completed, duration
+		FROM instance
+		ARRAY JOIN players.membership_id AS pid, players.completed AS player_completed
+		WHERE completed = 1 AND player_completed = 1 AND date_completed >= ? AND date_completed <= now()
+			AND pid IN (SELECT m FROM busy)
+	), marked AS (
+		SELECT m,
+			if(date_diff('second', lagInFrame(date_completed) OVER w, date_started) BETWEEN -5 AND ?
+				AND abs(duration - lagInFrame(duration) OVER w) <= greatest(?, duration * ?), 1, 0) AS ch
+		FROM runs
+		WINDOW w AS (PARTITION BY m ORDER BY date_completed ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+	)
+	SELECT m FROM marked GROUP BY m HAVING avg(ch) >= ?`
+
+// Candidates returns the accounts whose recent runs chain enough to be worth scoring.
+func (s BotSignal) Candidates(ctx context.Context) ([]int64, error) {
+	since := time.Now().Add(-botRecentWindow)
+	rows, err := clickhouse.DB.Query(ctx, botCandidatesQuery,
+		since, uint64(botMinRuns), since,
+		int64(botChainMaxGap/time.Second), int64(botChainDurationFloor), float64(botChainDurationTolerance),
+		float64(botChainedShareFloor))
+	if err != nil {
+		return nil, fmt.Errorf("query bot candidates: %w", err)
+	}
+	defer rows.Close()
+
+	var candidates []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan bot candidates: %w", err)
+		}
+		candidates = append(candidates, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read bot candidates: %w", err)
+	}
+	return candidates, nil
+}
+
+const (
+	// botChanceFloor is the account chance, with the Bot factor set, at which an account earns a level without any flagged run.
+	botChanceFloor = 0.85
+	// botChanceLevel hides the account from leaderboards without blacklisting it: that needs flagged runs.
+	botChanceLevel = 2
+)
+
+// MinimumLevel is the level a bot-like account earns from its account chance alone. Every other level comes from
+// GetMinimumCheatLevel, so an account without the Bot factor never earns a level this way.
+func (s BotSignal) MinimumLevel(cheaterAccountChance float64, accountFlags uint64) int {
+	if accountFlags&AccountFlagBot != 0 && cheaterAccountChance >= botChanceFloor {
+		return botChanceLevel
+	}
+	return 0
 }
