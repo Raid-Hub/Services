@@ -61,45 +61,6 @@ func TestGetCheaterAccountFlagsStrings(t *testing.T) {
 	}
 }
 
-func TestBotCheatLevel(t *testing.T) {
-	// Level 2 and up take an account off the leaderboards, so a shifted boundary hides a mild case or
-	// leaves a certain bot on the board.
-	tests := []struct {
-		chance float64
-		want   int
-	}{
-		{0, 0}, {0.24, 0}, {0.25, 1}, {0.49, 1}, {0.5, 2}, {0.84, 2}, {0.85, 3}, {0.95, 3},
-	}
-	for _, tt := range tests {
-		if got := botCheatLevel(tt.chance); got != tt.want {
-			t.Fatalf("botCheatLevel(%v) = %d, want %d", tt.chance, got, tt.want)
-		}
-	}
-}
-
-func TestMinimumCheatLevelCombinesFlagsAndBotScore(t *testing.T) {
-	tests := []struct {
-		name   string
-		flags  PlayerInstanceFlagStats
-		chance float64
-		bot    float64
-		want   int
-	}{
-		{"a bot with no flagged runs is still raised", PlayerInstanceFlagStats{}, 0, 0.95, 3},
-		{"a mild bot score with no flags", PlayerInstanceFlagStats{}, 0, 0.3, 1},
-		{"no bot score leaves the flag level alone", PlayerInstanceFlagStats{FlagsA: 4}, 0, 0, 2},
-		{"a bot score never lowers a flag level", PlayerInstanceFlagStats{FlagsA: 100}, 0, 0.3, 4},
-		{"the higher of the two wins", PlayerInstanceFlagStats{FlagsA: 4}, 0, 0.95, 3},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := minimumCheatLevel(tt.flags, tt.chance, tt.bot); got != tt.want {
-				t.Fatalf("level = %d, want %d", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestBotAccountFlagHasALabel(t *testing.T) {
 	got := GetCheaterAccountFlagsStrings(AccountFlagBot | AccountFlagAge)
 	if len(got) != 2 || got[1] != "Bot" {

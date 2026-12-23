@@ -316,7 +316,7 @@ func GetMinimumCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance flo
 	}
 }
 
-// UpdatePlayerCheatLevel raises the player's level to what their flags, account and bot score earn. The last
+// UpdatePlayerCheatLevel raises the player's level to what their flags and account chance earn. The last
 // result reports whether the stored level went up in this call.
 func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal) (int, float64, uint64, bool) {
 	cheaterAccountChance, bitFlags, data, err := GetCheaterAccountChance(flag.MembershipId, emblems)
@@ -328,7 +328,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 		return -1, cheaterAccountChance, bitFlags, false
 	}
 
-	minCheatLevel := minimumCheatLevel(flag, cheaterAccountChance, data.Bot.Probability)
+	minCheatLevel := GetMinimumCheatLevel(flag, cheaterAccountChance)
 
 	raised := false
 	if minCheatLevel > data.CurrentCheatLevel {
@@ -338,7 +338,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 			"previous_level":      data.CurrentCheatLevel,
 			"new_level":           minCheatLevel,
 			"last_played":         data.Profile.DateLastPlayed.UTC().Format("15:04:05"),
-			"emblem_decisive":     minimumCheatLevel(flag, data.ChanceWithoutEmblem, data.Bot.Probability) < minCheatLevel,
+			"emblem_decisive":     GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < minCheatLevel,
 			"bot_chance":          data.Bot.Probability,
 		})
 		if err := recordAutomaticCheatLevel(flag, minCheatLevel, cheaterAccountChance, bitFlags, data); err != nil {
@@ -377,7 +377,7 @@ func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterA
 			"flags_d":                flag.FlagsD,
 			"cheater_account_chance": cheaterAccountChance,
 			"account_flags":          bitFlags,
-			"emblem_decisive":        minimumCheatLevel(flag, data.ChanceWithoutEmblem, data.Bot.Probability) < level,
+			"emblem_decisive":        GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < level,
 			"bot_chance":             data.Bot.Probability,
 			"bot_recent_runs":        data.Bot.RecentRuns,
 			"bot_chained_share":      data.Bot.ChainedShare,

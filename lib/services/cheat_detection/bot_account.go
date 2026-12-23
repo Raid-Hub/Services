@@ -1,21 +1,12 @@
 package cheat_detection
 
 import (
-	"context"
 	"fmt"
 	"time"
 
-	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
 
 	"github.com/lib/pq"
-)
-
-const (
-	// The account's bot score maps onto a cheat level at these chances: the same tiers a flagged run uses.
-	botLevel1Chance = 0.25
-	botLevel2Chance = 0.5
-	botLevel3Chance = 0.85
 )
 
 // BotScore is how much an account's recent runs look like a bot's.
@@ -29,25 +20,6 @@ type BotScore struct {
 
 // BotSignal scores accounts for bot behavior from their recent runs. It holds no state; the type groups the readers.
 type BotSignal struct{}
-
-// botCheatLevel is the cheat level an account's bot chance earns on its own.
-func botCheatLevel(botChance float64) int {
-	switch {
-	case botChance >= botLevel3Chance:
-		return 3
-	case botChance >= botLevel2Chance:
-		return 2
-	case botChance >= botLevel1Chance:
-		return 1
-	default:
-		return 0
-	}
-}
-
-// minimumCheatLevel is the higher of the level the instance flags earn and the level the bot score earns.
-func minimumCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance, botChance float64) int {
-	return max(GetMinimumCheatLevel(flag, cheaterAccountChance), botCheatLevel(botChance))
-}
 
 // Score reads the account in two layers. The first reads instance rows only, for the chained and lowman shares
 // over the last botRecentRuns runs. The second reads kills from the much larger instance_character table, and
@@ -144,54 +116,4 @@ func (s BotSignal) kills(membershipId int64, instanceIds []int64) (map[int64]int
 		return nil, fmt.Errorf("read kills of %d: %w", membershipId, err)
 	}
 	return kills, nil
-}
-
-// Only accounts with enough runs and a chained share past the floor can score above zero, so they are the only ones worth scoring.
-const botCandidatesQuery = `
-	WITH busy AS (
-		SELECT pid AS m
-		FROM instance
-		ARRAY JOIN players.membership_id AS pid, players.completed AS player_completed
-		WHERE completed = 1 AND player_completed = 1 AND date_completed >= ? AND date_completed <= now()
-		GROUP BY m
-		HAVING count() >= ?
-	), runs AS (
-		SELECT pid AS m, date_started, date_completed, duration
-		FROM instance
-		ARRAY JOIN players.membership_id AS pid, players.completed AS player_completed
-		WHERE completed = 1 AND player_completed = 1 AND date_completed >= ? AND date_completed <= now()
-			AND pid IN (SELECT m FROM busy)
-	), marked AS (
-		SELECT m,
-			if(date_diff('second', lagInFrame(date_completed) OVER w, date_started) BETWEEN -5 AND ?
-				AND abs(duration - lagInFrame(duration) OVER w) <= greatest(?, duration * ?), 1, 0) AS ch
-		FROM runs
-		WINDOW w AS (PARTITION BY m ORDER BY date_completed ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
-	)
-	SELECT m FROM marked GROUP BY m HAVING avg(ch) >= ?`
-
-// Candidates returns the accounts whose recent runs chain enough to be worth scoring.
-func (s BotSignal) Candidates(ctx context.Context) ([]int64, error) {
-	since := time.Now().Add(-botRecentWindow)
-	rows, err := clickhouse.DB.Query(ctx, botCandidatesQuery,
-		since, uint64(botMinRuns), since,
-		int64(botChainMaxGap/time.Second), int64(botChainDurationFloor), float64(botChainDurationTolerance),
-		float64(botChainedShareFloor))
-	if err != nil {
-		return nil, fmt.Errorf("query bot candidates: %w", err)
-	}
-	defer rows.Close()
-
-	var candidates []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan bot candidates: %w", err)
-		}
-		candidates = append(candidates, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read bot candidates: %w", err)
-	}
-	return candidates, nil
 }
