@@ -189,7 +189,7 @@ func (s BotSignal) Candidates(ctx context.Context) ([]int64, error) {
 
 const (
 	// botChanceFloor is the account chance, with the Bot factor set, at which an account earns a level without any flagged run.
-	botChanceFloor = 0.85
+	botChanceFloor = 0.45
 	// botChanceLevel hides the account from leaderboards without blacklisting it: that needs flagged runs.
 	botChanceLevel = 2
 )
