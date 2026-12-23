@@ -12,6 +12,8 @@ var crafteningEnd = time.Date(2023, 9, 18, 4, 00, 9, 0, time.UTC)
 
 // Bubble push-off glitch spread ~2026-06-14 (checkpoint lowmans + Pantheon boss push).
 // Patched 2026-06-23 weekly reset (17:00 UTC).
+var patch970Reset = time.Date(2026, time.June, 9, 17, 0, 0, 0, time.UTC)
+
 var bubblePushOffGlitchStart = time.Date(2026, time.June, 14, 0, 0, 0, 0, time.UTC)
 var bubblePushOffGlitchEnd = time.Date(2026, time.June, 23, 17, 0, 0, 0, time.UTC)
 
