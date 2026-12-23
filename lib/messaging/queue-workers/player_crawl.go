@@ -32,8 +32,9 @@ func PlayerCrawlTopic() processing.Topic {
 		ConsecutiveChecksDown: 3,                // More conservative for scale-down
 		ScaleCooldown:         30 * time.Second, // Shorter cooldown for faster scaling
 		BungieSystemDeps:      []string{"Destiny2", "D2Profiles", "Activities"},
-		MaxRetryCount:         0, // Unlimited queue backoff (30m cap); CF blocks retry via delayed exchange
+		MaxRetryCount:         BungieBlockRetryCeiling,
 		RetryDelay:            processing.ExponentialRetryDelay(5 * time.Minute),
+		DedupeKey:             func(body []byte) (string, bool) { return string(body), len(body) > 0 },
 	}, processPlayerCrawl)
 }
 
@@ -60,9 +61,6 @@ func processPlayerCrawl(worker processing.WorkerInterface, message amqp.Delivery
 
 	wasUpdated, err := player.Crawl(worker.Context(), membershipId)
 	if err != nil {
-		worker.Warn("PLAYER_CRAWL_ERROR", err, map[string]any{
-			logging.MEMBERSHIP_ID: membershipId,
-		})
 		return err
 	}
 
@@ -77,6 +75,10 @@ func processPlayerCrawl(worker processing.WorkerInterface, message amqp.Delivery
 	})
 	return nil
 }
+
+// BungieBlockRetryCeiling is how many queue retries a Bungie crawl message gets. At the 30 minute
+// backoff cap this is roughly a day, long enough to ride out a Cloudflare block before parking the message.
+const BungieBlockRetryCeiling = 48
 
 const (
 	playerCrawlInflightTTL   = 10 * time.Second

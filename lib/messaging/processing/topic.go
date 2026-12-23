@@ -132,6 +132,8 @@ type TopicConfig struct {
 	// newRetryCount is 1-based (the value written to x-retry-count when republishing).
 	// Use ExponentialRetryDelay for the standard doubling backoff from a base duration.
 	RetryDelay func(newRetryCount int) time.Duration
+	// DedupeKey, when set, limits the topic to one live retry chain per returned key. ok=false skips dedupe for that body.
+	DedupeKey func(body []byte) (key string, ok bool)
 }
 
 const (

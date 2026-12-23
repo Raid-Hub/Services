@@ -1,6 +1,8 @@
 package queueworkers
 
 import (
+	"encoding/json"
+	"fmt"
 	"raidhub/lib/messaging/messages"
 	"raidhub/lib/messaging/processing"
 	"raidhub/lib/messaging/routing"
@@ -25,8 +27,9 @@ func CharacterFillTopic() processing.Topic {
 		ScaleUpPercent:     0.2,
 		ScaleDownPercent:   0.1,
 		BungieSystemDeps:   []string{"Destiny2", "D2Characters"},
-		MaxRetryCount:      0,
+		MaxRetryCount:      BungieBlockRetryCeiling,
 		RetryDelay:         processing.ExponentialRetryDelay(5 * time.Minute),
+		DedupeKey:          characterFillDedupeKey,
 	}, processCharacterFill)
 }
 
@@ -47,13 +50,16 @@ func processCharacterFill(worker processing.WorkerInterface, message amqp.Delive
 	wasFilled, err := character.Fill(worker.Context(), request.MembershipId, request.CharacterId, request.InstanceId)
 
 	if !wasFilled && err != nil {
-		worker.Warn("FAILED_TO_UPDATE_CHARACTER", err, map[string]any{
-			logging.MEMBERSHIP_ID: request.MembershipId,
-			logging.CHARACTER_ID:  request.CharacterId,
-			logging.INSTANCE_ID:   request.InstanceId,
-		})
 		return err
 	}
 
 	return nil
+}
+
+func characterFillDedupeKey(body []byte) (string, bool) {
+	var request messages.CharacterFillMessage
+	if err := json.Unmarshal(body, &request); err != nil {
+		return "", false
+	}
+	return fmt.Sprintf("%d:%d:%d", request.MembershipId, request.CharacterId, request.InstanceId), true
 }
