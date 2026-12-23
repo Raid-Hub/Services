@@ -2,6 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"raidhub/lib/database/postgres"
@@ -22,17 +27,19 @@ type evaluationSummary struct {
 	mu                        sync.Mutex
 	counts                    map[string]int
 	samples                   map[string][]int64
+	ids                       map[string][]int64
 	autoBlacklistedWouldClear int
 }
 
 func newEvaluationSummary() *evaluationSummary {
-	return &evaluationSummary{counts: map[string]int{}, samples: map[string][]int64{}}
+	return &evaluationSummary{counts: map[string]int{}, samples: map[string][]int64{}, ids: map[string][]int64{}}
 }
 
 func (s *evaluationSummary) record(outcome string, instanceId int64, autoBlacklisted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.counts[outcome]++
+	s.ids[outcome] = append(s.ids[outcome], instanceId)
 	if len(s.samples[outcome]) < sampleLimit {
 		s.samples[outcome] = append(s.samples[outcome], instanceId)
 	}
@@ -117,4 +124,22 @@ func evaluateInstances(instanceIds []int64, workers int) *evaluationSummary {
 	close(work)
 	wg.Wait()
 	return summary
+}
+
+// writeOutcomeIds writes every instance ID of each outcome to <dir>/<outcome>.ids, one per line.
+func (s *evaluationSummary) writeOutcomeIds(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for outcome, ids := range s.ids {
+		lines := make([]string, len(ids))
+		for i, id := range ids {
+			lines[i] = strconv.FormatInt(id, 10)
+		}
+		path := filepath.Join(dir, outcome+".ids")
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			return fmt.Errorf("write %s: %w", path, err)
+		}
+	}
+	return nil
 }
