@@ -59,3 +59,17 @@ jobs:
           fi
           "${SSH[@]}" "mkdir -p /RaidHub/releases/.incoming && cat > /RaidHub/releases/.incoming/$SHA.tar.gz" < dist/release.tar.gz
           "${SSH[@]}" "tar -xzOf /RaidHub/releases/.incoming/$SHA.tar.gz ./.deploy/activate-release.sh | bash -s -- deploy $SHA /RaidHub/releases/.incoming/$SHA.tar.gz && rm -f /RaidHub/releases/.incoming/$SHA.tar.gz"
+
+      - name: Verify the host runs this release
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_GHA_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_GHA_CLIENT_SECRET }}
+          EXPECTED_SHA: ${{ inputs.rollback_sha || github.sha }}
+        run: |
+          SSH=(ssh -o ProxyCommand="cloudflared access ssh --hostname %h" root@ssh.raidhub.io)
+          running=$("${SSH[@]}" "head -1 /RaidHub/bin/VERSION")
+          if [ "$running" != "$EXPECTED_SHA" ]; then
+            echo "host runs $running, expected $EXPECTED_SHA" >&2
+            exit 1
+          fi
+          "${SSH[@]}" "systemctl is-active atlas hermes zeus"
