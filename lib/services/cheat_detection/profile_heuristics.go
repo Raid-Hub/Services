@@ -2,6 +2,7 @@ package cheat_detection
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"raidhub/lib/database/postgres"
@@ -58,6 +59,8 @@ func GetCheaterAccountFlagsStrings(flags uint64) []string {
 	return flagStrings
 }
 
+var errNoProfileData = errors.New("bungie returned no profile data")
+
 type PlayerAccountData struct {
 	MembershipId        int64
 	AgeInDays           float64
@@ -78,8 +81,9 @@ type PlayerAccountData struct {
 }
 
 // perform some heuristics to determine if the player is a cheater based on history of their account,
-// should return the chance of a player being a cheater based on their profile
-func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64, uint64, PlayerAccountData) {
+// should return the chance of a player being a cheater based on their profile. Any lookup that fails is an error,
+// never a chance of zero, so the caller cannot mistake an account it could not read for a clean one.
+func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64, uint64, PlayerAccountData, error) {
 	data := PlayerAccountData{
 		MembershipId: membershipId,
 	}
@@ -101,7 +105,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		logger.Warn(PLAYER_INFO_ERROR, err, map[string]any{
 			logging.MEMBERSHIP_ID: membershipId,
 		})
-		return -1, 0, data
+		return 0, 0, data, err
 	}
 
 	data.Bot, err = BotSignal{}.Score(membershipId, time.Now())
@@ -110,6 +114,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 			logging.MEMBERSHIP_ID: membershipId,
 			logging.OPERATION:     "bot_score",
 		})
+		return 0, 0, data, err
 	}
 
 	err = postgres.DB.QueryRow(`
@@ -127,7 +132,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 			logging.MEMBERSHIP_ID: membershipId,
 			logging.OPERATION:     "get_ratios",
 		})
-		return -1, 0, data
+		return 0, 0, data, err
 	}
 
 	wornEmblems, err := recentWornEmblems(membershipId)
@@ -136,7 +141,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 			logging.MEMBERSHIP_ID: membershipId,
 			logging.OPERATION:     "get_worn_emblems",
 		})
-		return -1, 0, data
+		return 0, 0, data, err
 	}
 	data.EmblemFactor = emblems.Factor(wornEmblems)
 
@@ -145,14 +150,14 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		logger.Warn(PLAYER_PROFILE_ERROR, err, map[string]any{
 			logging.MEMBERSHIP_ID: membershipId,
 		})
-		return -1, 0, data
+		return 0, 0, data, err
 	}
-	if result.Data == nil {
+	if result.Data == nil || result.Data.Profile.Data == nil {
 		logger.Info(PLAYER_NO_DATA, map[string]any{
 			logging.MEMBERSHIP_ID: membershipId,
 			"reason":              "no_profile_data",
 		})
-		return -1, 0, data
+		return 0, 0, data, errNoProfileData
 	}
 	res := result.Data
 	data.Profile = res.Profile.Data
@@ -263,7 +268,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		privateProfileFactor,
 		botFactor,
 	)
-	return cumulativeProbability(data.ChanceWithoutEmblem, data.EmblemFactor), flags, data
+	return cumulativeProbability(data.ChanceWithoutEmblem, data.EmblemFactor), flags, data, nil
 }
 
 func recentWornEmblems(membershipId int64) ([]uint32, error) {
@@ -312,7 +317,11 @@ func GetMinimumCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance flo
 }
 
 func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal) (int, float64, uint64) {
-	cheaterAccountChance, bitFlags, data := GetCheaterAccountChance(flag.MembershipId, emblems)
+	cheaterAccountChance, bitFlags, data, err := GetCheaterAccountChance(flag.MembershipId, emblems)
+	if err != nil {
+		// the account could not be read, so it keeps its level until the next run reads it
+		return -1, 0, 0
+	}
 	if data.IsWhitelisted {
 		return -1, cheaterAccountChance, bitFlags
 	}
@@ -325,7 +334,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 			"bungie_name":         data.BungieName,
 			"previous_level":      data.CurrentCheatLevel,
 			"new_level":           minCheatLevel,
-			"last_played":         lastPlayed(data.Profile),
+			"last_played":         data.Profile.DateLastPlayed.UTC().Format("15:04:05"),
 			"emblem_decisive":     minimumCheatLevel(flag, data.ChanceWithoutEmblem, data.Bot.Probability) < minCheatLevel,
 			"bot_chance":          data.Bot.Probability,
 		})
@@ -375,11 +384,4 @@ func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterA
 		return err
 	}
 	return tx.Commit()
-}
-
-func lastPlayed(profile *bungie.DestinyProfileComponent) string {
-	if profile == nil {
-		return ""
-	}
-	return profile.DateLastPlayed.UTC().Format("15:04:05")
 }
