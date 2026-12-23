@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"raidhub/lib/database/clickhouse"
+	"raidhub/lib/web/bungie"
 )
 
 const maxEmblemFactor = 0.03
@@ -53,4 +54,16 @@ func (s *EmblemSignal) Factor(worn []uint32) float64 {
 		total += s.weights[hash]
 	}
 	return min(total, maxEmblemFactor)
+}
+
+// FactorForCharacters is the factor of the emblems currently equipped on a profile's characters; a profile without a characters component adds nothing.
+func (s *EmblemSignal) FactorForCharacters(characters *map[int64]bungie.DestinyCharacterComponent) float64 {
+	if characters == nil {
+		return 0
+	}
+	equipped := make([]uint32, 0, len(*characters))
+	for _, character := range *characters {
+		equipped = append(equipped, character.EmblemHash)
+	}
+	return s.Factor(equipped)
 }
