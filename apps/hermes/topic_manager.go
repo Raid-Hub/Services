@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	rdb "raidhub/lib/database/redis"
 	"raidhub/lib/messaging/processing"
 	"raidhub/lib/messaging/rabbit"
 	"raidhub/lib/monitoring/hermes_metrics"
@@ -61,6 +62,7 @@ type TopicManager struct {
 	config processing.TopicConfig
 	ctx    context.Context
 	apiWG  *utils.ReadOnlyWaitGroup
+	chains *processing.RetryChains
 
 	// All fields are private to encapsulate the manager's internal state
 	activeWorkers int
@@ -192,6 +194,9 @@ func startTopicManager(topic processing.Topic, ctx context.Context) (*TopicManag
 		},
 		ctx:   ctx,
 		apiWG: apiWG,
+	}
+	if topicConfig.DedupeKey != nil {
+		topicManager.chains = processing.NewRetryChains(processing.NewRedisChainStore(rdb.Client))
 	}
 
 	// Start with initial worker count
@@ -386,6 +391,10 @@ func (tm *TopicManager) startWorkerGoroutine(workerID int) (*Worker, error) {
 		processor:           tm.topic.Processor,
 		done:                make(chan struct{}),
 		delayedExchangeName: delayedExchangeName,
+	}
+
+	if tm.topic.Config.DedupeKey != nil {
+		worker.chains = tm.chains
 	}
 
 	// Start worker goroutine with panic recovery (caller registers waitForWorkerLifecycle after tm.workers[id] is set)
