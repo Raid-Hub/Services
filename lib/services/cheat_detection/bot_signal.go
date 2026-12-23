@@ -6,10 +6,6 @@ import (
 	"time"
 
 	"raidhub/lib/database/clickhouse"
-	"raidhub/lib/database/postgres"
-	"raidhub/lib/utils/logging"
-
-	"github.com/lib/pq"
 )
 
 const (
@@ -28,8 +24,6 @@ const (
 	botLevel3Days = 10
 )
 
-const BOT_LEVEL_UPDATED = "BOT_LEVEL_UPDATED"
-
 // BotPlayer is a player with at least one bot day inside the detection window.
 type BotPlayer struct {
 	MembershipId     int64
@@ -38,15 +32,14 @@ type BotPlayer struct {
 	PeakChainedShare float64
 }
 
-// BotDetector raises the cheat level of players whose clears follow the pattern of a bot: day after day
-// of back-to-back runs of the same length. It reads completed runs from ClickHouse and needs no instance
-// flags, which bots do not accumulate.
-type BotDetector struct {
+// BotSignal finds players whose clears follow the pattern of a bot: day after day of back-to-back runs
+// of the same length. Bots accumulate almost no instance flags, so this is the only signal that reaches them.
+type BotSignal struct {
 	Since time.Time
 }
 
-// LevelFor is the cheat level that a number of bot days earns.
-func (d BotDetector) LevelFor(botDays int) int {
+// botCheatLevel is the cheat level that a number of bot days earns on its own.
+func botCheatLevel(botDays int) int {
 	switch {
 	case botDays >= botLevel3Days:
 		return 3
@@ -89,9 +82,10 @@ const botDaysQuery = `
 	FROM bot_days
 	GROUP BY membership_id`
 
-func (d BotDetector) FindBotPlayers(ctx context.Context) ([]BotPlayer, error) {
+// FindBotPlayers returns every player with a bot day since the window start, keyed by membership id.
+func (s BotSignal) FindBotPlayers(ctx context.Context) (map[int64]BotPlayer, error) {
 	rows, err := clickhouse.DB.Query(ctx, botDaysQuery,
-		d.Since, uint64(botDayMinRuns), d.Since,
+		s.Since, uint64(botDayMinRuns), s.Since,
 		int64(botChainMaxGapSeconds), int64(botChainDurationFloorSecond), float64(botChainDurationTolerance),
 		uint64(botDayMinRuns), float64(botDayChainedShare))
 	if err != nil {
@@ -99,7 +93,7 @@ func (d BotDetector) FindBotPlayers(ctx context.Context) ([]BotPlayer, error) {
 	}
 	defer rows.Close()
 
-	var players []BotPlayer
+	players := make(map[int64]BotPlayer)
 	for rows.Next() {
 		var p BotPlayer
 		var botDays, peakRuns uint64
@@ -107,97 +101,10 @@ func (d BotDetector) FindBotPlayers(ctx context.Context) ([]BotPlayer, error) {
 			return nil, fmt.Errorf("scan bot days: %w", err)
 		}
 		p.BotDays, p.PeakRuns = int(botDays), int(peakRuns)
-		players = append(players, p)
+		players[p.MembershipId] = p
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read bot days: %w", err)
 	}
 	return players, nil
-}
-
-// RaiseBotLevels raises every non-whitelisted player to the level their bot days earn and returns how many were raised per level.
-func (d BotDetector) RaiseBotLevels(players []BotPlayer) (map[int]int, error) {
-	raised := make(map[int]int)
-
-	ids := make([]int64, 0, len(players))
-	for _, p := range players {
-		ids = append(ids, p.MembershipId)
-	}
-	whitelisted, err := d.whitelistedAmong(ids)
-	if err != nil {
-		return raised, err
-	}
-
-	var firstErr error
-	for _, p := range players {
-		level := d.LevelFor(p.BotDays)
-		if level == 0 || whitelisted[p.MembershipId] {
-			continue
-		}
-		n, err := d.raise(p, level)
-		if err != nil {
-			logger.Warn(CHEAT_LEVEL_UPDATE_ERROR, err, map[string]any{logging.MEMBERSHIP_ID: p.MembershipId})
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		if n > 0 {
-			raised[level]++
-			logger.Info(BOT_LEVEL_UPDATED, map[string]any{
-				logging.MEMBERSHIP_ID: p.MembershipId,
-				"new_level":           level,
-				"bot_days":            p.BotDays,
-				"peak_runs":           p.PeakRuns,
-				"peak_chained_share":  p.PeakChainedShare,
-			})
-		}
-	}
-	return raised, firstErr
-}
-
-func (d BotDetector) raise(p BotPlayer, level int) (int64, error) {
-	tx, err := postgres.DB.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-
-	n, err := RaiseCheatLevel(tx, []int64{p.MembershipId}, CheatLevelChange{
-		NewLevel: level,
-		Source:   SourceAutomaticDetection,
-		Reason: fmt.Sprintf("%d days since %s with %d or more runs, %.0f%% or more of them back-to-back repeats (peak %d runs), meet bot level %d",
-			p.BotDays, d.Since.UTC().Format("2006-01-02"), botDayMinRuns, botDayChainedShare*100, p.PeakRuns, level),
-		Evidence: map[string]any{
-			"signal":             "chained_runs",
-			"bot_days":           p.BotDays,
-			"peak_runs":          p.PeakRuns,
-			"peak_chained_share": p.PeakChainedShare,
-			"since":              d.Since.UTC().Format(time.RFC3339),
-		},
-	})
-	if err != nil {
-		return 0, err
-	}
-	return n, tx.Commit()
-}
-
-func (d BotDetector) whitelistedAmong(ids []int64) (map[int64]bool, error) {
-	out := make(map[int64]bool)
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := postgres.DB.Query(`SELECT membership_id FROM player WHERE membership_id = ANY($1) AND is_whitelisted`, pq.Array(ids))
-	if err != nil {
-		return nil, fmt.Errorf("query whitelist: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan whitelist: %w", err)
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
 }

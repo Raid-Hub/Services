@@ -64,14 +64,14 @@ func main() {
 	botSince := flag.String("bot-since", "", "start date (YYYY-MM-DD) of the bot detection window; defaults to the last 30 days")
 	flag.Parse()
 
-	detector := cheat_detection.BotDetector{Since: time.Now().Add(-defaultBotWindow)}
+	botSignal := cheat_detection.BotSignal{Since: time.Now().Add(-defaultBotWindow)}
 	if *botSince != "" {
 		since, err := time.Parse("2006-01-02", *botSince)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "invalid -bot-since %q: %v\n", *botSince, err)
 			os.Exit(2)
 		}
-		detector.Since = since
+		botSignal.Since = since
 	}
 
 	flushSentry, recoverSentry := logger.InitSentry()
@@ -93,7 +93,19 @@ func main() {
 		emblems = cheat_detection.NewEmblemSignal(nil)
 	}
 
-	// step 1: get all player instance flags and check their cheat levels
+	botStart := time.Now()
+	botPlayers, err := botSignal.FindBotPlayers(context.Background())
+	if err != nil {
+		logger.Warn("BOT_SIGNAL_LOAD_ERROR", err, nil)
+		botPlayers = nil
+	}
+	logger.Info("BOT_SIGNAL_LOADED", map[string]any{
+		"since":      botSignal.Since.UTC().Format("2006-01-02"),
+		"candidates": len(botPlayers),
+		"elapsed":    time.Since(botStart).String(),
+	})
+
+	// step 1: get all player instance flags and bot players and check their cheat levels
 	flags := make(chan cheat_detection.PlayerInstanceFlagStats)
 
 	wg := sync.WaitGroup{}
@@ -133,7 +145,13 @@ func main() {
 		); err != nil {
 			logger.Warn("ROW_SCAN_ERROR", err, nil)
 		}
+		flag.BotDays = botPlayers[flag.MembershipId].BotDays
+		delete(botPlayers, flag.MembershipId)
 		flags <- flag
+	}
+	// bots with no instance flags would otherwise never be checked
+	for _, bot := range botPlayers {
+		flags <- cheat_detection.PlayerInstanceFlagStats{MembershipId: bot.MembershipId, BotDays: bot.BotDays}
 	}
 	close(flags)
 	wg.Wait()
@@ -154,24 +172,6 @@ func main() {
 		"level_2":       levelCounts[2],
 		"level_3":       levelCounts[3],
 		"level_4":       levelCounts[4],
-	})
-
-	// step 1b: raise players whose clears follow a bot pattern; they accumulate no instance flags
-	botStart := time.Now()
-	botPlayers, err := detector.FindBotPlayers(context.Background())
-	if err != nil {
-		logger.Warn("BOT_DETECTION_ERROR", err, map[string]any{logging.OPERATION: "find_bot_players"})
-	}
-	botRaised, err := detector.RaiseBotLevels(botPlayers)
-	if err != nil {
-		logger.Warn("BOT_DETECTION_ERROR", err, map[string]any{logging.OPERATION: "raise_bot_levels"})
-	}
-	logger.Info("BOT_DETECTION_SUMMARY", map[string]any{
-		"since":         detector.Since.UTC().Format("2006-01-02"),
-		"candidates":    len(botPlayers),
-		"raised_level2": botRaised[2],
-		"raised_level3": botRaised[3],
-		"elapsed":       time.Since(botStart).String(),
 	})
 
 	// step 2: enqueue level 3+ instance rechecks for Hermes (instance_cheat_check queue).

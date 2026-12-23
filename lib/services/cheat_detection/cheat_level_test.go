@@ -34,6 +34,12 @@ func TestGetMinimumCheatLevel(t *testing.T) {
 		{"fifty A flags on a clean account", PlayerInstanceFlagStats{FlagsA: 50}, 0.24, 3},
 		{"a hundred A flags blacklist regardless of account", PlayerInstanceFlagStats{FlagsA: 100}, 0, 4},
 		{"ninety nine A flags do not", PlayerInstanceFlagStats{FlagsA: 99}, 0, 3},
+		{"two bot days with no flags is nothing", PlayerInstanceFlagStats{BotDays: 2}, 0, 0},
+		{"three bot days with no flags", PlayerInstanceFlagStats{BotDays: 3}, 0, 2},
+		{"nine bot days with no flags", PlayerInstanceFlagStats{BotDays: 9}, 0, 2},
+		{"ten bot days with no flags", PlayerInstanceFlagStats{BotDays: 10}, 0, 3},
+		{"bot days never lower a flag-based level", PlayerInstanceFlagStats{FlagsA: 5, BotDays: 3}, 0.90, 4},
+		{"flags and bot days take the higher level", PlayerInstanceFlagStats{FlagsA: 1, BotDays: 3}, 0, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

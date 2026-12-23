@@ -141,4 +141,6 @@ type PlayerInstanceFlagStats struct {
 	FlagsB       int   `db:"flags_type_b"`
 	FlagsC       int   `db:"flags_type_c"`
 	FlagsD       int   `db:"flags_type_d"`
+	// BotDays is days of back-to-back repeated clears in the bot detection window; it is not stored with the flag counts.
+	BotDays int
 }
