@@ -388,6 +388,7 @@ var VaultOfGlassHeuristic = ActivityHeuristic{
 				MinPlayers: 1,
 				Range: []DateRange{
 					{Start: time.Date(2024, time.July, 14, 0, 0, 0, 0, time.UTC), End: patch970Reset},
+					{Start: soloFreshVaultOfGlassGlitchEra, End: time.Date(2999, time.January, 1, 0, 0, 0, 0, time.UTC)},
 				},
 				CheatedChance: 0.20,
 			},
@@ -404,6 +405,7 @@ var VaultOfGlassHeuristic = ActivityHeuristic{
 				MinPlayers: 1,
 				Range: []DateRange{
 					{Start: time.Date(2025, time.October, 7, 0, 0, 0, 0, time.UTC), End: patch970Reset},
+					{Start: soloFreshVaultOfGlassGlitchEra, End: time.Date(2999, time.January, 1, 0, 0, 0, 0, time.UTC)},
 				},
 				CheatedChance: 0.25,
 			},
