@@ -294,7 +294,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 		return -1, cheaterAccountChance, bitFlags, false
 	}
 
-	minCheatLevel := GetMinimumCheatLevel(flag, cheaterAccountChance)
+	minCheatLevel := max(GetMinimumCheatLevel(flag, cheaterAccountChance), BotSignal{}.MinimumLevel(cheaterAccountChance, bitFlags))
 
 	raised := false
 	if minCheatLevel > data.CurrentCheatLevel {

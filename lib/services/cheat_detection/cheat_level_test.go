@@ -67,3 +67,22 @@ func TestBotAccountFlagHasALabel(t *testing.T) {
 		t.Fatalf("labels = %v, want Age and Bot", got)
 	}
 }
+
+func TestBotLikeAccountEarnsLevelTwoWithoutFlaggedRuns(t *testing.T) {
+	if got := (BotSignal{}).MinimumLevel(0.9, AccountFlagBot); got != 2 {
+		t.Fatalf("level = %d, want 2 for a bot-like account at chance 0.9", got)
+	}
+}
+
+func TestHighAccountChanceWithoutBotEvidenceEarnsNoLevel(t *testing.T) {
+	newPrivateAccount := AccountFlagAge | AccountFlagClears | AccountFlagPrivateProfile
+	if got := (BotSignal{}).MinimumLevel(0.95, newPrivateAccount); got != 0 {
+		t.Fatalf("level = %d, want 0 when the Bot factor is not set", got)
+	}
+}
+
+func TestBotLikeAccountBelowTheChanceFloorEarnsNoLevel(t *testing.T) {
+	if got := (BotSignal{}).MinimumLevel(0.8, AccountFlagBot); got != 0 {
+		t.Fatalf("level = %d, want 0 below chance 0.85", got)
+	}
+}
