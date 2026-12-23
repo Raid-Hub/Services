@@ -196,7 +196,7 @@ func GetAllInstanceFlagsByPlayer(out chan PlayerInstanceFlagStats, versionLike s
 				AND NOT is_whitelisted
 		) AS flags
 		GROUP BY membership_id
-		HAVING COUNT(*) >= 3
+		HAVING COUNT(*) >= 1
 	`, versionLike)
 
 	if err != nil {

@@ -11,6 +11,8 @@ import (
 	"raidhub/lib/utils/logging"
 	"sync"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // CheatDetection logging constants
@@ -31,14 +33,15 @@ const (
 	versionPrefix = "beta-2."
 )
 
-// Instances played by level 3+ accounts that have not yet been checked at the current version.
-// Scoped to instances completed in the last 60 days so clean passes (which write no flag row) are not re-queued every run.
+// Instances played in the last 60 days by the accounts passed in, which are the ones raised to level 3 or higher in
+// this run, that have not yet been checked at the current version. An account whose level did not go up is not
+// re-queued, since a clean pass writes no flag row and would otherwise look unchecked again on every run.
 const level3PlusUncheckInstanceQuery = `
 	SELECT DISTINCT ip.instance_id
 	FROM instance_player ip
 	JOIN player p USING (membership_id)
 	JOIN instance i ON i.instance_id = ip.instance_id
-	WHERE p.cheat_level >= 3
+	WHERE ip.membership_id = ANY($2)
 		AND p.last_seen > NOW() - INTERVAL '60 days'
 		AND i.date_completed > NOW() - INTERVAL '60 days'
 		AND NOT p.is_whitelisted
@@ -83,14 +86,21 @@ func main() {
 	wg.Add(numBungieWorkers)
 	mu := sync.Mutex{}
 	stats := make([][]LevelsDTO, 5)
+	var raisedToLevel3 []int64
 	for i := 0; i < numBungieWorkers; i++ {
 		go func() {
 			defer wg.Done()
 			for flag := range flags {
-				lvl, cheaterAccountProbability, cheaterFlags := cheat_detection.UpdatePlayerCheatLevel(flag, emblems)
+				if !(cheat_detection.BotSignal{}).Evaluates(flag, time.Now()) {
+					continue
+				}
+				lvl, cheaterAccountProbability, cheaterFlags, raised := cheat_detection.UpdatePlayerCheatLevel(flag, emblems)
 
 				if lvl >= 0 {
 					mu.Lock()
+					if raised && lvl >= 3 {
+						raisedToLevel3 = append(raisedToLevel3, flag.MembershipId)
+					}
 					stats[lvl] = append(stats[lvl], LevelsDTO{
 						Flag:                      flag,
 						CheaterAccountProbability: cheaterAccountProbability,
@@ -139,14 +149,14 @@ func main() {
 		"level_4":       levelCounts[4],
 	})
 
-	// step 2: enqueue level 3+ instance rechecks for Hermes (instance_cheat_check queue).
+	// step 2: enqueue instance rechecks for the accounts raised to level 3+ in this run for Hermes (instance_cheat_check queue).
 	// Step 3 below uses flags already in DB; newly queued checks are picked up on the next run.
 	ctx := context.Background()
 	enqueueStart := time.Now()
 	var totalInstances int64
 	err = postgres.DB.QueryRow(
 		fmt.Sprintf(`SELECT COUNT(*) FROM (%s) AS instances`, level3PlusUncheckInstanceQuery),
-		cheat_detection.CheatCheckVersion,
+		cheat_detection.CheatCheckVersion, pq.Array(raisedToLevel3),
 	).Scan(&totalInstances)
 	if err != nil {
 		logger.Warn("CHEAT_RECHECK_COUNT_ERROR", err, map[string]any{
@@ -163,7 +173,7 @@ func main() {
 	var publishedCount int
 	var publishFailedCount int
 	if totalInstances > 0 {
-		rows, err := postgres.DB.QueryContext(ctx, level3PlusUncheckInstanceQuery, cheat_detection.CheatCheckVersion)
+		rows, err := postgres.DB.QueryContext(ctx, level3PlusUncheckInstanceQuery, cheat_detection.CheatCheckVersion, pq.Array(raisedToLevel3))
 		if err != nil {
 			logger.Warn("CHEAT_RECHECK_QUERY_ERROR", err, map[string]any{
 				logging.OPERATION: "query_level3_instances",
