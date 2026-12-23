@@ -162,14 +162,25 @@ var SalvationsEdgeHeuristic = ActivityHeuristic{
 		},
 		Master: {
 			{
+				MinPlayers:    1,
+				Range:         []DateRange{{Start: patch970Reset, End: time.Date(2099, time.December, 31, 17, 0, 0, 0, time.UTC)}},
+				CheatedChance: 0.20,
+				MinTime:       time.Minute,
+			},
+			{
 				MinPlayers:    2,
 				CheatedChance: 0.15,
-				MinTime:       5 * time.Minute,
+				MinTime:       time.Minute,
 			},
 		},
 	},
 	FreshLowman: map[int][]LowmanData{
 		Any: {
+			{
+				MinPlayers:    2,
+				Range:         []DateRange{{Start: patch970Reset, End: time.Date(2099, time.December, 31, 17, 0, 0, 0, time.UTC)}},
+				CheatedChance: 0.10,
+			},
 			{
 				MinPlayers: 3,
 				Range: []DateRange{
@@ -376,7 +387,7 @@ var VaultOfGlassHeuristic = ActivityHeuristic{
 			{
 				MinPlayers: 1,
 				Range: []DateRange{
-					{Start: time.Date(2024, time.July, 14, 0, 0, 0, 0, time.UTC), End: time.Date(2999, time.January, 1, 0, 0, 0, 0, time.UTC)},
+					{Start: time.Date(2024, time.July, 14, 0, 0, 0, 0, time.UTC), End: patch970Reset},
 				},
 				CheatedChance: 0.20,
 			},
@@ -392,7 +403,7 @@ var VaultOfGlassHeuristic = ActivityHeuristic{
 			{
 				MinPlayers: 1,
 				Range: []DateRange{
-					{Start: time.Date(2025, time.October, 7, 0, 0, 0, 0, time.UTC), End: time.Date(2999, time.December, 7, 0, 0, 0, 0, time.UTC)},
+					{Start: time.Date(2025, time.October, 7, 0, 0, 0, 0, time.UTC), End: patch970Reset},
 				},
 				CheatedChance: 0.25,
 			},
