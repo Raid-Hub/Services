@@ -129,8 +129,10 @@ func getInstance(instanceId int64) (*Instance, error) {
 	return &instance, loadChainedRuns(&instance)
 }
 
-// loadChainedRuns reads each finished player's runs over the day ending at this instance, which includes
-// the instance itself, and summarizes how repetitive, how round-the-clock and how uniform in kills per instance they are.
+// loadChainedRuns summarizes each finished player's recent runs in two layers. The first reads only
+// instance rows, which is cheap, for the chained and lowman shares over their last botRecentRuns runs. The
+// second reads kills from the much larger instance_character table, and only for players whose first layer
+// already shows chaining, over their newest botKillsRuns runs.
 func loadChainedRuns(instance *Instance) error {
 	if !instance.Completed {
 		return nil
@@ -140,36 +142,99 @@ func loadChainedRuns(instance *Instance) error {
 		if !player.Finished {
 			continue
 		}
-		rows, err := postgres.DB.Query(`
-			SELECT i.date_started, i.date_completed, i.duration,
-				COALESCE((SELECT SUM(ic.kills) FROM instance_character ic
-					WHERE ic.instance_id = i.instance_id AND ic.membership_id = ip.membership_id), 0)
-			FROM instance_player ip
-			JOIN instance i ON i.instance_id = ip.instance_id
-			WHERE ip.membership_id = $1 AND ip.completed AND i.completed
-				AND i.date_completed BETWEEN $2 AND $3
-			ORDER BY i.date_completed`,
-			player.MembershipId, instance.DateCompleted.Add(-botChainWindow), instance.DateCompleted)
+		history, instanceIds, err := loadRecentRuns(player.MembershipId, instance.DateCompleted)
 		if err != nil {
-			return fmt.Errorf("load runs of %d: %w", player.MembershipId, err)
+			return err
 		}
-		var history RunHistory
-		for rows.Next() {
-			var run ChainRun
-			if err := rows.Scan(&run.DateStarted, &run.DateCompleted, &run.DurationSeconds, &run.Kills); err != nil {
-				rows.Close()
-				return fmt.Errorf("scan runs of %d: %w", player.MembershipId, err)
-			}
-			history = append(history, run)
+		player.RecentRuns = len(history)
+		player.ChainedShare, player.LowmanShare = history.ChainedShare(), history.LowmanShare()
+		if player.RecentRuns < botMinRuns || player.ChainedShare < botChainedShareFloor {
+			continue
 		}
-		err = rows.Err()
-		rows.Close()
+
+		newest := min(len(history), botKillsRuns)
+		kills, err := loadKills(player.MembershipId, instanceIds[len(instanceIds)-newest:])
 		if err != nil {
-			return fmt.Errorf("read runs of %d: %w", player.MembershipId, err)
+			return err
 		}
-		player.ChainedRuns, player.ActiveHours, player.KillsHomogeneity = history.ChainedRuns(), history.ActiveHours(), history.KillsHomogeneity()
+		withKills := make(RunHistory, newest)
+		copy(withKills, history[len(history)-newest:])
+		for j := range withKills {
+			withKills[j].Kills = kills[instanceIds[len(instanceIds)-newest+j]]
+		}
+		player.KillsUniformity = withKills.KillsUniformity()
 	}
 	return nil
+}
+
+// loadRecentRuns returns the player's runs oldest first up to and including the given time, with the
+// instance id of each in the same order.
+func loadRecentRuns(membershipId int64, until time.Time) (RunHistory, []int64, error) {
+	rows, err := postgres.DB.Query(`
+		SELECT i.instance_id, i.date_started, i.date_completed, i.duration, i.player_count
+		FROM instance_player ip
+		JOIN instance i ON i.instance_id = ip.instance_id
+		WHERE ip.membership_id = $1 AND ip.completed AND i.completed
+			AND i.date_completed BETWEEN $2 AND $3
+		ORDER BY i.date_completed DESC
+		LIMIT $4`,
+		membershipId, until.Add(-botRecentWindow), until, botRecentRuns)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load runs of %d: %w", membershipId, err)
+	}
+	defer rows.Close()
+
+	var newestFirst RunHistory
+	var idsNewestFirst []int64
+	for rows.Next() {
+		var run ChainRun
+		var instanceId int64
+		if err := rows.Scan(&instanceId, &run.DateStarted, &run.DateCompleted, &run.DurationSeconds, &run.PlayerCount); err != nil {
+			return nil, nil, fmt.Errorf("scan runs of %d: %w", membershipId, err)
+		}
+		newestFirst = append(newestFirst, run)
+		idsNewestFirst = append(idsNewestFirst, instanceId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("read runs of %d: %w", membershipId, err)
+	}
+
+	history := make(RunHistory, len(newestFirst))
+	instanceIds := make([]int64, len(newestFirst))
+	for j := range newestFirst {
+		history[len(newestFirst)-1-j] = newestFirst[j]
+		instanceIds[len(newestFirst)-1-j] = idsNewestFirst[j]
+	}
+	return history, instanceIds, nil
+}
+
+// loadKills returns the player's total kills in each of the given instances; an instance with no
+// character rows has no entry and reads as zero kills.
+func loadKills(membershipId int64, instanceIds []int64) (map[int64]int, error) {
+	rows, err := postgres.DB.Query(`
+		SELECT ic.instance_id, SUM(ic.kills)
+		FROM instance_character ic
+		WHERE ic.membership_id = $1 AND ic.instance_id = ANY($2)
+		GROUP BY ic.instance_id`,
+		membershipId, pq.Array(instanceIds))
+	if err != nil {
+		return nil, fmt.Errorf("load kills of %d: %w", membershipId, err)
+	}
+	defer rows.Close()
+
+	kills := make(map[int64]int, len(instanceIds))
+	for rows.Next() {
+		var instanceId int64
+		var total int
+		if err := rows.Scan(&instanceId, &total); err != nil {
+			return nil, fmt.Errorf("scan kills of %d: %w", membershipId, err)
+		}
+		kills[instanceId] = total
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read kills of %d: %w", membershipId, err)
+	}
+	return kills, nil
 }
 
 type FlagInstance struct {

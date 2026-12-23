@@ -1,6 +1,7 @@
 package cheat_detection
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -8,149 +9,137 @@ import (
 var historyStart = time.Date(2026, time.December, 20, 0, 30, 0, 0, time.UTC)
 
 // historyOf builds count runs, oldest first, each lasting seconds and starting gap after the previous completed.
-func historyOf(count, seconds int, gap time.Duration) RunHistory {
+func historyOf(count, seconds, players, kills int, gap time.Duration) RunHistory {
 	history := make(RunHistory, count)
 	started := historyStart
 	for i := range history {
 		completed := started.Add(time.Duration(seconds) * time.Second)
-		history[i] = ChainRun{DateStarted: started, DateCompleted: completed, DurationSeconds: seconds}
+		history[i] = ChainRun{DateStarted: started, DateCompleted: completed, DurationSeconds: seconds, PlayerCount: players, Kills: kills}
 		started = completed.Add(gap)
 	}
 	return history
 }
 
-func TestRunHistoryChainedRuns(t *testing.T) {
+func TestRunHistoryChainedShare(t *testing.T) {
+	spaced := historyOf(20, 150, 6, 10, 15*time.Minute)
+	varied := historyOf(20, 150, 6, 10, 10*time.Second)
+	for i := range varied {
+		varied[i].DurationSeconds = 150 + (i%2)*200
+		varied[i].DateCompleted = varied[i].DateStarted.Add(time.Duration(varied[i].DurationSeconds) * time.Second)
+	}
 	tests := []struct {
 		name    string
-		history func() RunHistory
-		want    int
+		history RunHistory
+		want    float64
 	}{
-		{"back to back identical runs chain onto each other", func() RunHistory { return historyOf(31, 150, 10*time.Second) }, 30},
-		{"a break of more than a minute is not chained", func() RunHistory {
-			h := historyOf(31, 150, 10*time.Second)
-			for i := 10; i < len(h); i++ {
-				h[i].DateStarted = h[i].DateStarted.Add(5 * time.Minute)
-				h[i].DateCompleted = h[i].DateCompleted.Add(5 * time.Minute)
-			}
-			return h
-		}, 29},
-		{"a run of a different length is not chained", func() RunHistory {
-			h := historyOf(31, 150, 10*time.Second)
-			h[4].DurationSeconds = 400
-			h[4].DateCompleted = h[4].DateStarted.Add(400 * time.Second)
-			return h
-		}, 28},
-		{"runs with a long gap between them are never chained", func() RunHistory { return historyOf(31, 150, 15*time.Minute) }, 0},
-		{"a single run has nothing to chain onto", func() RunHistory { return historyOf(1, 150, 0) }, 0},
+		{"back to back identical runs all chain", historyOf(21, 150, 6, 10, 10*time.Second), 1},
+		{"runs a quarter of an hour apart never chain", spaced, 0},
+		{"back to back runs of alternating length never chain", varied, 0},
+		{"a single run has nothing to chain onto", historyOf(1, 150, 6, 10, 0), 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.history().ChainedRuns(); got != tt.want {
-				t.Fatalf("chained runs = %d, want %d", got, tt.want)
+			if got := tt.history.ChainedShare(); got != tt.want {
+				t.Fatalf("chained share = %v, want %v", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestRunHistoryActiveHours(t *testing.T) {
-	// 30 runs of 150 s with 10 s gaps span about 80 minutes starting at 00:30, so they touch two clock hours.
-	if got := historyOf(30, 150, 10*time.Second).ActiveHours(); got != 2 {
-		t.Fatalf("active hours = %d, want 2", got)
+func TestRunHistoryLowmanShare(t *testing.T) {
+	tests := []struct {
+		name    string
+		players int
+		want    float64
+	}{
+		{"solo counts fully", 1, botSoloWeight},
+		{"duo counts a little less", 2, botDuoWeight},
+		{"trio counts less again", 3, botTrioWeight},
+		{"a full team does not count", 6, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := historyOf(10, 150, tt.players, 10, time.Minute).LowmanShare(); math.Abs(got-tt.want) > 1e-9 {
+				t.Fatalf("lowman share = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
-func TestRunHistoryKillsHomogeneity(t *testing.T) {
-	uniform := historyOf(20, 150, 10*time.Second)
-	varied := historyOf(20, 150, 10*time.Second)
-	for i := range uniform {
-		uniform[i].Kills = 30
-		varied[i].Kills = 5 + (i%4)*60
+func TestRunHistoryKillsUniformity(t *testing.T) {
+	mostlyZero := historyOf(100, 150, 6, 0, time.Minute)
+	for i := 0; i < 5; i++ {
+		mostlyZero[i].Kills = 400
 	}
-
-	if got := uniform.KillsHomogeneity(); got < 0.99 {
-		t.Fatalf("identical kill counts scored %v, want ~1", got)
+	varied := historyOf(100, 150, 6, 0, time.Minute)
+	for i := range varied {
+		varied[i].Kills = 20 + (i%5)*80
 	}
-	if got := varied.KillsHomogeneity(); got > 0.5 {
-		t.Fatalf("widely varying kill counts scored %v, want <= 0.5", got)
+	tests := []struct {
+		name    string
+		history RunHistory
+		check   func(float64) bool
+	}{
+		{"no kills in any run", historyOf(50, 150, 6, 0, time.Minute), func(u float64) bool { return u == 1 }},
+		{"the same kills every run", historyOf(50, 150, 6, 30, time.Minute), func(u float64) bool { return u > 0.99 }},
+		{"no kills in almost every run, a few huge ones", mostlyZero, func(u float64) bool { return u >= 0.95 }},
+		{"kill counts that vary widely", varied, func(u float64) bool { return u < 0.5 }},
+		{"a single run", historyOf(1, 150, 6, 30, 0), func(u float64) bool { return u == 0 }},
 	}
-	if got := historyOf(1, 150, 0).KillsHomogeneity(); got != 0 {
-		t.Fatalf("a single run scored %v, want 0", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if u := tt.history.KillsUniformity(); !tt.check(u) {
+				t.Fatalf("kills uniformity = %v", u)
+			}
+		})
 	}
 }
 
 func TestBotChainProbability(t *testing.T) {
-	// Real farmers do about 100 runs back to back in a session and sleep. Flagging them is the failure
-	// this guards against; the other half is a bot running day and night never reaching the A tier.
-	// Lowman and homogeneity only lower the run thresholds, never the clock hours one.
+	// Chaining is required and only counts with lowman teams or uniform kills behind it; the failures
+	// guarded are a normal busy player or a high-volume human farmer being flagged, and a lowman bot or
+	// a run that kills nothing back to back escaping because it is a full team.
 	tests := []struct {
-		name        string
-		chained     int
-		hours       int
-		teamShrink  float64
-		homogeneity float64
-		check       func(float64) bool
+		name       string
+		runs       int
+		chained    float64
+		lowman     float64
+		uniformity float64
+		check      func(float64) bool
 	}{
-		{"nothing", 0, 0, 1, 0, func(p float64) bool { return p == 0 }},
-		{"a farmer's 100 back to back runs in one session", 100, 6, 1, 0, func(p float64) bool { return p == 0 }},
-		{"150 runs in a long evening session", 150, 11, 1, 0, func(p float64) bool { return p == 0 }},
-		{"a very long single session of 300 runs in 10 hours", 300, 10, 1, 0, func(p float64) bool { return p == 0 }},
-		{"a solo farmer with identical kill counts still sleeps", 300, 10, botSoloShrink, 1, func(p float64) bool { return p == 0 }},
-		{"round the clock but light volume", 80, 24, 1, 0, func(p float64) bool { return p == 0 }},
-		{"heavy volume across most of the day", 200, 18, 1, 0, func(p float64) bool { return p > 0.25 && p < 0.85 }},
-		{"a bot's 300 runs across all 24 hours", 300, 24, 1, 0, func(p float64) bool { return p >= 0.85 }},
-		{"solo raises the same day over a full team", 150, 20, botSoloShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
-		{"solo scores higher than duo", 150, 20, botSoloShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, botDuoShrink, 0) }},
-		{"duo scores higher than trio", 150, 20, botDuoShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, botTrioShrink, 0) }},
-		{"identical kill counts raise the same day", 150, 20, 1, 1, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
-		{"a solo with identical kill counts around the clock needs far fewer runs", 100, 24, botSoloShrink, 1, func(p float64) bool { return p > 0.5 && botChainProbability(100, 24, 1, 0) == 0 }},
+		{"an ordinary busy player", 300, 0.1, 0.2, 0.1, func(p float64) bool { return p == 0 }},
+		{"a full-team farmer that chains most runs but kills normally", 300, 0.9, 0, 0.2, func(p float64) bool { return p == 0 }},
+		{"a lowman team that does not chain", 300, 0.2, 0.9, 0.9, func(p float64) bool { return p == 0 }},
+		{"too few runs to judge", 50, 1, 1, 1, func(p float64) bool { return p == 0 }},
+		{"a mostly duo account chaining most runs", 300, 0.85, 0.7, 0.3, func(p float64) bool { return p >= 0.85 }},
+		{"a full team chaining most runs with no kills", 300, 0.82, 0, 0.95, func(p float64) bool { return p >= 0.85 }},
+		{"half chained with mild evidence is a weak flag", 300, 0.5, 0.3, 0.3, func(p float64) bool { return p > 0 && p < 0.25 }},
+		{"lowman and uniform kills together beat either alone", 300, 0.8, 0.4, 0.6, func(p float64) bool {
+			return p > botChainProbability(300, 0.8, 0.4, 0) && p > botChainProbability(300, 0.8, 0, 0.6)
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if p := botChainProbability(tt.chained, tt.hours, tt.teamShrink, tt.homogeneity); !tt.check(p) {
-				t.Fatalf("probability at %d chained runs over %d hours (team shrink %v, homogeneity %v) = %v",
-					tt.chained, tt.hours, tt.teamShrink, tt.homogeneity, p)
+			if p := botChainProbability(tt.runs, tt.chained, tt.lowman, tt.uniformity); !tt.check(p) {
+				t.Fatalf("probability = %v", p)
 			}
 		})
 	}
 }
 
-func TestPlayerOnABotScheduleIsMarkedBotPattern(t *testing.T) {
+func TestPlayerWithABotHistoryIsMarkedBotPattern(t *testing.T) {
 	instance := newInstance(1, Standard, 4, 400, true, cleanDate)
-	instance.Players[0].ChainedRuns, instance.Players[0].ActiveHours = 300, 24
-	instance.Players[1].ChainedRuns, instance.Players[1].ActiveHours = 100, 6
+	bot := &instance.Players[0]
+	bot.RecentRuns, bot.ChainedShare, bot.LowmanShare, bot.KillsUniformity = 300, 0.9, 0.8, 0.9
+	normal := &instance.Players[1]
+	normal.RecentRuns, normal.ChainedShare, normal.LowmanShare, normal.KillsUniformity = 300, 0.1, 0.1, 0.1
 
 	_, players := applyHeuristic(instance)
 
-	bot := players[instance.Players[0].MembershipId]
-	if bot.Reason&BotPattern == 0 || bot.Probability < 0.85 {
-		t.Fatalf("bot player: reason=%b probability=%v, want BotPattern and >= 0.85", bot.Reason, bot.Probability)
+	if got := players[bot.MembershipId]; got.Reason&BotPattern == 0 || got.Probability < 0.85 {
+		t.Fatalf("bot player: reason=%b probability=%v, want BotPattern and >= 0.85", got.Reason, got.Probability)
 	}
-	farmer := players[instance.Players[1].MembershipId]
-	if farmer.Reason&BotPattern != 0 {
-		t.Fatalf("farmer with 100 chained runs in 6 hours was marked BotPattern (probability %v)", farmer.Probability)
-	}
-}
-
-func TestBotTeamShrink(t *testing.T) {
-	// A dungeon trio is a normal team, so shrinking it would flag ordinary players; a raid trio is a lowman.
-	tests := []struct {
-		name        string
-		playerCount int
-		isRaid      bool
-		want        float64
-	}{
-		{"solo raid", 1, true, botSoloShrink},
-		{"solo dungeon", 1, false, botSoloShrink},
-		{"duo raid", 2, true, botDuoShrink},
-		{"trio raid", 3, true, botTrioShrink},
-		{"trio dungeon is a full team", 3, false, 1},
-		{"full raid team", 6, true, 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := botTeamShrink(tt.playerCount, tt.isRaid); got != tt.want {
-				t.Fatalf("shrink = %v, want %v", got, tt.want)
-			}
-		})
+	if got := players[normal.MembershipId]; got.Reason&BotPattern != 0 {
+		t.Fatalf("ordinary player was marked BotPattern (probability %v)", got.Probability)
 	}
 }

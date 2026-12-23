@@ -103,9 +103,10 @@ type Player struct {
 	Finished          bool        `json:"finished"`
 	TimePlayedSeconds int         `json:"timePlayedSeconds"`
 	IsFirstClear      bool        `json:"isFirstClear"`
-	ChainedRuns       int         `json:"chainedRuns"`
-	ActiveHours       int         `json:"activeHours"`
-	KillsHomogeneity  float64     `json:"killsHomogeneity"`
+	RecentRuns        int         `json:"recentRuns"`
+	ChainedShare      float64     `json:"chainedShare"`
+	LowmanShare       float64     `json:"lowmanShare"`
+	KillsUniformity   float64     `json:"killsUniformity"`
 	Sherpas           int         `json:"sherpas"`
 	Characters        []Character `json:"characters"`
 }
