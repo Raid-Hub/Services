@@ -34,10 +34,10 @@ jobs:
 
       - name: Install cloudflared
         run: |
-          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/cloudflare-archive-keyring.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
-          sudo apt-get update
-          sudo apt-get install -y cloudflared
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64
+          echo "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2  cloudflared" | sha256sum -c -
+          sudo install cloudflared /usr/local/bin/cloudflared
+          cloudflared --version
 
       - name: Load SSH Key
         uses: shimataro/ssh-key-action@v2
