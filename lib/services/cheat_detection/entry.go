@@ -18,7 +18,7 @@ const (
 // `instanceResult` which is the result of the instance check
 // `flaggedPlayers` which is a list of players that were flagged
 func CheckForCheats(instanceId int64) (*Instance, ResultTuple, []ResultTuple, bool, error) {
-	instance, err := getInstance(instanceId)
+	instance, instanceResult, playerResults, err := EvaluateInstance(instanceId)
 	if err != nil {
 		logger.Warn(CHEAT_CHECK_ERROR, err, map[string]any{
 			logging.INSTANCE_ID: instanceId,
@@ -27,9 +27,6 @@ func CheckForCheats(instanceId int64) (*Instance, ResultTuple, []ResultTuple, bo
 		return nil, ResultTuple{}, nil, false, err
 	}
 
-	heuristic := getActivityHeuristic(instance)
-
-	instanceResult, playerResults := heuristic.apply(instance)
 	isSolo := len(playerResults) == 1
 
 	if instanceResult.Probability <= Threshold && len(playerResults) == 0 {
@@ -81,6 +78,30 @@ func CheckForCheats(instanceId int64) (*Instance, ResultTuple, []ResultTuple, bo
 	}
 
 	return instance, instanceResult, flaggedPlayers, isSolo, nil
+}
+
+// EvaluateInstance runs the activity heuristic over an instance and returns the result without writing anything.
+func EvaluateInstance(instanceId int64) (*Instance, ResultTuple, map[int64]ResultTuple, error) {
+	instance, err := getInstance(instanceId)
+	if err != nil {
+		return nil, ResultTuple{}, nil, err
+	}
+
+	instanceResult, playerResults := getActivityHeuristic(instance).apply(instance)
+	return instance, instanceResult, playerResults, nil
+}
+
+// FlagsAnything reports whether CheckForCheats would write a flag for these results.
+func FlagsAnything(instanceResult ResultTuple, playerResults map[int64]ResultTuple) bool {
+	if instanceResult.Probability > Threshold {
+		return true
+	}
+	for _, result := range playerResults {
+		if result.Probability > Threshold {
+			return true
+		}
+	}
+	return false
 }
 
 func getActivityHeuristic(instance *Instance) *ActivityHeuristic {
