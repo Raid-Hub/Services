@@ -34,9 +34,10 @@ type Worker struct {
 	wg                  *utils.ReadOnlyWaitGroup // API availability wait group
 	channel             <-chan amqp.Delivery
 	processor           processing.ProcessorFunc
-	done                chan struct{}  // Channel that closes when worker is finished
-	currentMsg          *amqp.Delivery // Current message being processed (for retry count tracking)
-	delayedExchangeName string         // Name of the delayed exchange for retry messages
+	done                chan struct{}           // Channel that closes when worker is finished
+	currentMsg          *amqp.Delivery          // Current message being processed (for retry count tracking)
+	delayedExchangeName string                  // Name of the delayed exchange for retry messages
+	chains              *processing.RetryChains // Non-nil when the topic limits itself to one retry chain per dedupe key
 }
 
 // Run starts the worker and kicks off the polling
@@ -84,11 +85,22 @@ func (w *Worker) handleMessage(msg amqp.Delivery) {
 		w.wg.Wait()
 	}
 
+	dedupeKey, chainID, admitted := w.admitChain(msg)
+	if !admitted {
+		w.Debug("MESSAGE_DEDUPED", map[string]any{"dedupe_key": dedupeKey, "chain_id": chainID})
+		hermes_metrics.QueueMessagesProcessed.WithLabelValues(w.QueueName, "deduped").Inc()
+		if err := msg.Ack(false); err != nil {
+			w.Warn("MESSAGE_ACK_ERROR", err, nil)
+		}
+		return
+	}
+
 	err := w.ProcessMessage(msg)
 	if err != nil {
 		retryCount := w.getRetryCount(msg)
 
 		if w.shouldDeadLetter(msg, retryCount) {
+			w.releaseChain(dedupeKey, chainID)
 			w.dropMessage(msg, retryCount, w.Topic.Config.MaxRetryCount, err)
 			return
 		}
@@ -104,11 +116,18 @@ func (w *Worker) handleMessage(msg amqp.Delivery) {
 
 		// Handle based on error type
 		if processing.IsUnretryableError(err) {
+			w.releaseChain(dedupeKey, chainID)
 			w.logUnretryableMessage(msg, err)
 			w.handleUnretryableError(msg)
 		} else {
 			// Increment retry count and republish for retryable errors
 			newRetryCount := retryCount + 1
+			if chainID != "" {
+				if msg.Headers == nil {
+					msg.Headers = amqp.Table{}
+				}
+				msg.Headers[processing.RetryChainHeader] = chainID
+			}
 			if err := w.republishForRetry(msg, newRetryCount); err != nil {
 				w.Fatal("MESSAGE_REPUBLISH_ERROR", err, nil)
 			}
@@ -121,12 +140,42 @@ func (w *Worker) handleMessage(msg amqp.Delivery) {
 		return
 	}
 
+	w.releaseChain(dedupeKey, chainID)
+
 	// Ack successful processing
 	if err := msg.Ack(false); err != nil {
 		w.Warn("MESSAGE_ACK_ERROR", err, nil)
 	} else {
 		// Record metrics for successful processing
 		hermes_metrics.QueueMessagesProcessed.WithLabelValues(w.QueueName, "success").Inc()
+	}
+}
+
+// admitChain claims the message's retry chain. Messages on topics without a DedupeKey, or whose
+// key cannot be derived, are always admitted with an empty chain id.
+func (w *Worker) admitChain(msg amqp.Delivery) (dedupeKey, chainID string, admitted bool) {
+	if w.chains == nil {
+		return "", "", true
+	}
+	key, ok := w.Topic.Config.DedupeKey(msg.Body)
+	if !ok {
+		return "", "", true
+	}
+	chainID, admitted, err := w.chains.Admit(w.ctx, w.QueueName, key, msg.Headers, msg.Redelivered)
+	if err != nil {
+		w.Warn("RETRY_CHAIN_CLAIM_ERROR", err, map[string]any{"dedupe_key": key})
+	}
+	return key, chainID, admitted
+}
+
+func (w *Worker) releaseChain(dedupeKey, chainID string) {
+	if w.chains == nil || dedupeKey == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := w.chains.Release(ctx, w.QueueName, dedupeKey, chainID); err != nil {
+		w.Warn("RETRY_CHAIN_RELEASE_ERROR", err, map[string]any{"dedupe_key": dedupeKey})
 	}
 }
 
@@ -239,7 +288,13 @@ func (w *Worker) dropMessage(msg amqp.Delivery, retryCount int, maxRetries int, 
 	if msg.Exchange != "" {
 		fields["exchange"] = msg.Exchange
 	}
-	w.Error("MESSAGE_EXCEEDED_MAX_RETRIES", processingErr, fields)
+	if w.chains != nil {
+		// Chain topics drop messages at a finite ceiling by design, so reaching it is not a Sentry-worthy failure.
+		w.Warn("MESSAGE_EXCEEDED_MAX_RETRIES", processingErr, fields)
+	} else {
+		w.Error("MESSAGE_EXCEEDED_MAX_RETRIES", processingErr, fields)
+	}
+	hermes_metrics.QueueMessagesProcessed.WithLabelValues(w.QueueName, "dropped_max_retries").Inc()
 
 	// Nack with requeue=false to permanently drop the message
 	// This prevents infinite retry loops

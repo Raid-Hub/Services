@@ -135,17 +135,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		return 0, 0, data, err
 	}
 
-	wornEmblems, err := recentWornEmblems(membershipId)
-	if err != nil {
-		logger.Warn(PLAYER_INFO_ERROR, err, map[string]any{
-			logging.MEMBERSHIP_ID: membershipId,
-			logging.OPERATION:     "get_worn_emblems",
-		})
-		return 0, 0, data, err
-	}
-	data.EmblemFactor = emblems.Factor(wornEmblems)
-
-	result, err := bungie.Client.GetProfile(context.Background(), data.MembershipType, membershipId, []int{100})
+	result, err := bungie.Client.GetProfile(context.Background(), data.MembershipType, membershipId, []int{100, 200})
 	if err != nil {
 		logger.Warn(PLAYER_PROFILE_ERROR, err, map[string]any{
 			logging.MEMBERSHIP_ID: membershipId,
@@ -161,6 +151,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 	}
 	res := result.Data
 	data.Profile = res.Profile.Data
+	data.EmblemFactor = emblems.FactorForCharacters(res.Characters.Data)
 
 	flags := uint64(0)
 	var ageFactor float64 = 0
@@ -269,31 +260,6 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		botFactor,
 	)
 	return cumulativeProbability(data.ChanceWithoutEmblem, data.EmblemFactor), flags, data, nil
-}
-
-func recentWornEmblems(membershipId int64) ([]uint32, error) {
-	rows, err := postgres.DB.Query(`
-		SELECT DISTINCT ic.emblem_hash
-		FROM instance_character ic
-		JOIN instance i USING (instance_id)
-		WHERE ic.membership_id = $1
-			AND ic.emblem_hash IS NOT NULL
-			AND i.date_completed >= NOW() - INTERVAL '60 days'
-	`, membershipId)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var hashes []uint32
-	for rows.Next() {
-		var hash int64
-		if err := rows.Scan(&hash); err != nil {
-			return nil, err
-		}
-		hashes = append(hashes, uint32(hash))
-	}
-	return hashes, rows.Err()
 }
 
 // Determine the minimum cheat level based on the number of flags

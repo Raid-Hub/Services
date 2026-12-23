@@ -34,6 +34,7 @@ func main() {
 	dryRun := flag.Bool("dry-run", false, "Count matching instances without publishing to RabbitMQ")
 	evaluate := flag.Bool("evaluate", false, "Judge each matching instance with the current rules and report how its flags would change, without publishing or writing")
 	workers := flag.Int("workers", 8, "Concurrent evaluations when -evaluate is set")
+	idsOut := flag.String("ids-out", "", "With -evaluate, write every instance ID of each outcome to <dir>/<outcome>.ids")
 	logging.ParseFlags()
 
 	activities, err := parseIntList(*activityStr)
@@ -126,6 +127,11 @@ func main() {
 		fields["instances"] = len(instanceIds)
 		fields["cheat_version"] = currentVersion
 		logger.Info("EVALUATE_COMPLETE", fields)
+		if *idsOut != "" {
+			if err := summary.writeOutcomeIds(*idsOut); err != nil {
+				logger.Fatal("WRITE_IDS_ERROR", err, map[string]any{"dir": *idsOut})
+			}
+		}
 		return
 	}
 
