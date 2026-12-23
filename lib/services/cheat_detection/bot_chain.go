@@ -19,18 +19,28 @@ const (
 	// A person farming a clear does about 100 back-to-back runs in one session and then sleeps, so the
 	// term is zero below botChainedRunsFloor chained runs or botActiveHoursFloor distinct clock hours
 	// and only reaches full strength at the ceilings, which bots hit by running day and night.
-	botChainedRunsFloor   = 120
-	botChainedRunsCeiling = 250
-	botActiveHoursFloor   = 12
-	botActiveHoursCeiling = 20
+	botChainedRunsFloor   = 120.0
+	botChainedRunsCeiling = 250.0
+	botActiveHoursFloor   = 12.0
+	botActiveHoursCeiling = 20.0
 	botMaxProbability     = 0.95
+
+	// A lowman team doing this is harder to explain than a full team, so the run thresholds shrink by
+	// up to botLowmanMaxShrink as the activity's lowman probability grows, and by up to
+	// botHomogeneityMaxShrink as the runs' kills per minute become identical. The clock hours threshold
+	// never shrinks: a person sleeps whatever their team size or how repetitive the run is.
+	botLowmanMaxShrink         = 0.5
+	botLowmanFullEffectInverse = 4 // the full shrink applies at a lowman probability of 0.25
+	botHomogeneityMaxShrink    = 0.25
 )
 
 // ChainRun is one completed run of a player.
 type ChainRun struct {
-	DateStarted     time.Time
-	DateCompleted   time.Time
-	DurationSeconds int
+	DateStarted       time.Time
+	DateCompleted     time.Time
+	DurationSeconds   int
+	Kills             int
+	TimePlayedSeconds int
 }
 
 func (r ChainRun) follows(previous ChainRun) bool {
@@ -65,14 +75,37 @@ func (h RunHistory) ActiveHours() int {
 	return len(hours)
 }
 
-func ramp(value, floor, ceiling int) float64 {
-	return math.Min(1, math.Max(0, float64(value-floor)/float64(ceiling-floor)))
+// KillsHomogeneity is 1 when every run killed at the same rate per minute played and falls toward 0 as the
+// rates spread out. The mean is offset by one so runs that barely kill anything are not scored on noise.
+func (h RunHistory) KillsHomogeneity() float64 {
+	if len(h) < 2 {
+		return 0
+	}
+	rates := make([]float64, len(h))
+	var sum float64
+	for i, run := range h {
+		rates[i] = float64(run.Kills) * 60 / math.Max(1, float64(run.TimePlayedSeconds))
+		sum += rates[i]
+	}
+	mean := sum / float64(len(h))
+	var variance float64
+	for _, rate := range rates {
+		variance += (rate - mean) * (rate - mean)
+	}
+	spread := math.Sqrt(variance/float64(len(h))) / (mean + 1)
+	return 1 - math.Min(1, spread)
+}
+
+func ramp(value, floor, ceiling float64) float64 {
+	return math.Min(1, math.Max(0, (value-floor)/(ceiling-floor)))
 }
 
 // botChainProbability is the chance that a player with this many chained runs across this many clock
-// hours of the last day is a bot. Both must be high, so a long single session is not enough.
-func botChainProbability(chainedRuns, activeHours int) float64 {
+// hours of the last day is a bot. Both must be high, so a long single session is not enough. The run
+// thresholds shrink for improbable lowmans and for runs with identical kill rates.
+func botChainProbability(chainedRuns, activeHours int, lowmanPrb, killsHomogeneity float64) float64 {
+	shrink := (1 - botLowmanMaxShrink*math.Min(1, lowmanPrb*botLowmanFullEffectInverse)) * (1 - botHomogeneityMaxShrink*killsHomogeneity)
 	return botMaxProbability *
-		ramp(chainedRuns, botChainedRunsFloor, botChainedRunsCeiling) *
-		ramp(activeHours, botActiveHoursFloor, botActiveHoursCeiling)
+		ramp(float64(chainedRuns), botChainedRunsFloor*shrink, botChainedRunsCeiling*shrink) *
+		ramp(float64(activeHours), botActiveHoursFloor, botActiveHoursCeiling)
 }

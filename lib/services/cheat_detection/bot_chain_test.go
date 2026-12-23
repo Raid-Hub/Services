@@ -59,27 +59,55 @@ func TestRunHistoryActiveHours(t *testing.T) {
 	}
 }
 
+func TestRunHistoryKillsHomogeneity(t *testing.T) {
+	uniform := historyOf(20, 150, 10*time.Second)
+	varied := historyOf(20, 150, 10*time.Second)
+	for i := range uniform {
+		uniform[i].Kills, uniform[i].TimePlayedSeconds = 30, 150
+		varied[i].TimePlayedSeconds = 150
+		varied[i].Kills = 5 + (i%4)*60
+	}
+
+	if got := uniform.KillsHomogeneity(); got < 0.99 {
+		t.Fatalf("identical kill rates scored %v, want ~1", got)
+	}
+	if got := varied.KillsHomogeneity(); got > 0.5 {
+		t.Fatalf("widely varying kill rates scored %v, want <= 0.5", got)
+	}
+	if got := historyOf(1, 150, 0).KillsHomogeneity(); got != 0 {
+		t.Fatalf("a single run scored %v, want 0", got)
+	}
+}
+
 func TestBotChainProbability(t *testing.T) {
 	// Real farmers do about 100 runs back to back in a session and sleep. Flagging them is the failure
 	// this guards against; the other half is a bot running day and night never reaching the A tier.
+	// Lowman and homogeneity only lower the run thresholds, never the clock hours one.
 	tests := []struct {
-		name    string
-		chained int
-		hours   int
-		check   func(float64) bool
+		name        string
+		chained     int
+		hours       int
+		lowman      float64
+		homogeneity float64
+		check       func(float64) bool
 	}{
-		{"nothing", 0, 0, func(p float64) bool { return p == 0 }},
-		{"a farmer's 100 back to back runs in one session", 100, 6, func(p float64) bool { return p == 0 }},
-		{"150 runs in a long evening session", 150, 11, func(p float64) bool { return p == 0 }},
-		{"a very long single session of 300 runs in 10 hours", 300, 10, func(p float64) bool { return p == 0 }},
-		{"round the clock but light volume", 80, 24, func(p float64) bool { return p == 0 }},
-		{"heavy volume across most of the day", 200, 18, func(p float64) bool { return p > 0.25 && p < 0.85 }},
-		{"a bot's 300 runs across all 24 hours", 300, 24, func(p float64) bool { return p >= 0.85 }},
+		{"nothing", 0, 0, 0, 0, func(p float64) bool { return p == 0 }},
+		{"a farmer's 100 back to back runs in one session", 100, 6, 0, 0, func(p float64) bool { return p == 0 }},
+		{"150 runs in a long evening session", 150, 11, 0, 0, func(p float64) bool { return p == 0 }},
+		{"a very long single session of 300 runs in 10 hours", 300, 10, 0, 0, func(p float64) bool { return p == 0 }},
+		{"a solo farmer with identical kill rates still sleeps", 300, 10, 0.2, 1, func(p float64) bool { return p == 0 }},
+		{"round the clock but light volume", 80, 24, 0, 0, func(p float64) bool { return p == 0 }},
+		{"heavy volume across most of the day", 200, 18, 0, 0, func(p float64) bool { return p > 0.25 && p < 0.85 }},
+		{"a bot's 300 runs across all 24 hours", 300, 24, 0, 0, func(p float64) bool { return p >= 0.85 }},
+		{"solo raises the same day", 150, 20, 0.2, 0, func(p float64) bool { return p > botChainProbability(150, 20, 0, 0) }},
+		{"identical kill rates raise the same day", 150, 20, 0, 1, func(p float64) bool { return p > botChainProbability(150, 20, 0, 0) }},
+		{"a solo with identical kill rates around the clock needs far fewer runs", 100, 24, 0.2, 1, func(p float64) bool { return p > 0.5 && botChainProbability(100, 24, 0, 0) == 0 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if p := botChainProbability(tt.chained, tt.hours); !tt.check(p) {
-				t.Fatalf("probability at %d chained runs over %d hours = %v", tt.chained, tt.hours, p)
+			if p := botChainProbability(tt.chained, tt.hours, tt.lowman, tt.homogeneity); !tt.check(p) {
+				t.Fatalf("probability at %d chained runs over %d hours (lowman %v, homogeneity %v) = %v",
+					tt.chained, tt.hours, tt.lowman, tt.homogeneity, p)
 			}
 		})
 	}
