@@ -112,6 +112,16 @@ func main() {
 		}()
 	}
 
+	botCandidates := make(map[int64]struct{})
+	candidateIds, err := cheat_detection.BotSignal{}.Candidates(context.Background())
+	if err != nil {
+		logger.Warn("BOT_CANDIDATES_ERROR", err, nil)
+	}
+	for _, id := range candidateIds {
+		botCandidates[id] = struct{}{}
+	}
+	logger.Info("BOT_CANDIDATES_LOADED", map[string]any{"candidates": len(botCandidates)})
+
 	rows := cheat_detection.GetAllInstanceFlagsByPlayer(flags, fmt.Sprintf("%s%%", versionPrefix))
 	defer rows.Close()
 	for rows.Next() {
@@ -126,7 +136,12 @@ func main() {
 		); err != nil {
 			logger.Warn("ROW_SCAN_ERROR", err, nil)
 		}
+		delete(botCandidates, flag.MembershipId)
 		flags <- flag
+	}
+	// accounts that chain runs but have no flagged run still get scored; the worker skips them unless the bot score is high
+	for id := range botCandidates {
+		flags <- cheat_detection.PlayerInstanceFlagStats{MembershipId: id}
 	}
 	close(flags)
 	wg.Wait()
