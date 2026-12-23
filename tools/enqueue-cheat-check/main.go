@@ -32,6 +32,8 @@ func main() {
 	completedOnly := flag.Bool("completed-only", true, "Only enqueue completed instances")
 	limit := flag.Int("limit", 0, "Max instances to enqueue (0 = no limit)")
 	dryRun := flag.Bool("dry-run", false, "Count matching instances without publishing to RabbitMQ")
+	evaluate := flag.Bool("evaluate", false, "Judge each matching instance with the current rules and report how its flags would change, without publishing or writing")
+	workers := flag.Int("workers", 8, "Concurrent evaluations when -evaluate is set")
 	logging.ParseFlags()
 
 	activities, err := parseIntList(*activityStr)
@@ -76,7 +78,7 @@ func main() {
 	defer recoverSentry()
 
 	postgres.Wait()
-	if !*dryRun {
+	if !*dryRun && !*evaluate {
 		publishing.Wait()
 	}
 
@@ -104,6 +106,7 @@ func main() {
 		"completed_only": *completedOnly,
 		"limit":          *limit,
 		"dry_run":        *dryRun,
+		"evaluate":       *evaluate,
 		"cheat_version":  currentVersion,
 	})
 
@@ -112,6 +115,19 @@ func main() {
 		logger.Fatal("QUERY_ERROR", err, nil)
 	}
 	defer rows.Close()
+
+	if *evaluate {
+		instanceIds, err := scanInstanceIds(rows)
+		if err != nil {
+			logger.Fatal("SCAN_ERROR", err, nil)
+		}
+		summary := evaluateInstances(instanceIds, *workers)
+		fields := summary.fields()
+		fields["instances"] = len(instanceIds)
+		fields["cheat_version"] = currentVersion
+		logger.Info("EVALUATE_COMPLETE", fields)
+		return
+	}
 
 	var (
 		instanceID int64
