@@ -521,3 +521,13 @@ func TestSoloFreshLastWishQueenswalkClearIsNotFlaggedAfterTheReset(t *testing.T)
 		t.Fatalf("same clear before the reset probability = %v, want flagged", beforeReset.Probability)
 	}
 }
+
+func TestKnownStrategyWindowStillFlagsAFullTeamClearWithNoKills(t *testing.T) {
+	inside := bubblePushOffGlitchStart.Add(5 * 24 * time.Hour)
+
+	result, _ := applyHeuristic(withDuration(newInstance(15, Standard, 6, 0, true, inside), 175))
+
+	if !hasBits(result.Reason, TotalInstanceKills) {
+		t.Fatalf("full team zero kill clear inside the window reason = %b, want TotalInstanceKills", result.Reason)
+	}
+}
