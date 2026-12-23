@@ -1,0 +1,61 @@
+name: Deploy to Prod
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: Commit sha of an existing release on the host to activate instead of building
+        required: false
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        if: ${{ !inputs.rollback_sha }}
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        if: ${{ !inputs.rollback_sha }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Build release
+        if: ${{ !inputs.rollback_sha }}
+        run: bash scripts/deploy/build-release.sh dist "${{ github.sha }}"
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-archive-keyring.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-archive-keyring.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+          sudo apt-get update
+          sudo apt-get install -y cloudflared
+
+      - name: Load SSH Key
+        uses: shimataro/ssh-key-action@v2
+        with:
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          known_hosts: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+
+      - name: Upload and activate release
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_GHA_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_GHA_CLIENT_SECRET }}
+          ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+          SHA: ${{ github.sha }}
+        run: |
+          SSH=(ssh -o ProxyCommand="cloudflared access ssh --hostname %h" root@ssh.raidhub.io)
+          if [ -n "$ROLLBACK_SHA" ]; then
+            "${SSH[@]}" "bash /RaidHub/releases/$ROLLBACK_SHA/.deploy/activate-release.sh rollback $ROLLBACK_SHA"
+            exit 0
+          fi
+          "${SSH[@]}" "mkdir -p /RaidHub/releases/.incoming && cat > /RaidHub/releases/.incoming/$SHA.tar.gz" < dist/release.tar.gz
+          "${SSH[@]}" "tar -xzOf /RaidHub/releases/.incoming/$SHA.tar.gz ./.deploy/activate-release.sh | bash -s -- deploy $SHA /RaidHub/releases/.incoming/$SHA.tar.gz && rm -f /RaidHub/releases/.incoming/$SHA.tar.gz"
