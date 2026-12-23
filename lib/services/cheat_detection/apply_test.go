@@ -408,3 +408,116 @@ func TestPantheonClearWithNoKillsIsNotFlagged(t *testing.T) {
 		}
 	}
 }
+
+func TestSoloKingsFallCheckpointIsNotImpossibleOnceGlitchLowmanStarted(t *testing.T) {
+	before, _ := applyHeuristic(newInstance(11, Standard, 1, 400, false, beforePatch970))
+	after, _ := applyHeuristic(withDuration(newInstance(11, Standard, 1, 400, false, afterPatch970), 700))
+
+	if before.Probability < 0.99 || !hasBits(before.Reason, TooFewPlayersCheckpoint) {
+		t.Fatalf("pre-reset solo checkpoint probability = %v reason = %b, want >= 0.99 with TooFewPlayersCheckpoint", before.Probability, before.Reason)
+	}
+	if hasBits(after.Reason, TooFewPlayersCheckpoint) || after.Probability > Threshold {
+		t.Fatalf("post-reset solo checkpoint probability = %v reason = %b (%q), want unflagged", after.Probability, after.Reason, after.Explanation)
+	}
+}
+
+func TestSoloDeepStoneCheckpointUnderFifteenMinutesIsNotFlaggedAfterTheReset(t *testing.T) {
+	result, players := applyHeuristic(withDuration(newInstance(8, Standard, 1, 400, false, afterPatch970), 420))
+
+	if result.Probability > Threshold {
+		t.Fatalf("instance probability = %v (%q), want <= %v", result.Probability, result.Explanation, Threshold)
+	}
+	for id, p := range players {
+		if p.Probability > Threshold {
+			t.Fatalf("player %d probability = %v (%q), want <= %v", id, p.Probability, p.Explanation, Threshold)
+		}
+	}
+}
+
+func TestDuoCheckpointUnderTwentySecondsIsStillFlaggedAfterTheReset(t *testing.T) {
+	result, _ := applyHeuristic(withDuration(newInstance(9, Standard, 2, 400, false, afterPatch970), 10))
+
+	if !hasBits(result.Reason, FastLowmanCheckpoint) || result.Probability <= Threshold {
+		t.Fatalf("10 second duo checkpoint probability = %v reason = %b, want flagged FastLowmanCheckpoint", result.Probability, result.Reason)
+	}
+}
+
+func TestSoloFreshKingsFallStaysImpossibleAfterTheReset(t *testing.T) {
+	result, _ := applyHeuristic(newInstance(11, Standard, 1, 1500, true, afterPatch970))
+
+	if result.Probability < 0.99 || !hasBits(result.Reason, TooFewPlayersFresh) {
+		t.Fatalf("solo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", result.Probability, result.Reason)
+	}
+}
+
+func TestSoloFreshVaultOfGlassIsPossibleAgainFromTheGlitchEra(t *testing.T) {
+	between, _ := applyHeuristic(newInstance(9, Master, 1, 1500, true, soloFreshVaultOfGlassGlitchEra.Add(-48*time.Hour)))
+	after, _ := applyHeuristic(newInstance(9, Master, 1, 1500, true, soloFreshVaultOfGlassGlitchEra.Add(48*time.Hour)))
+
+	if between.Probability < 0.99 || !hasBits(between.Reason, TooFewPlayersFresh) {
+		t.Fatalf("solo fresh before the glitch era probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", between.Probability, between.Reason)
+	}
+	if after.Probability >= 0.99 || hasBits(after.Reason, TooFewPlayersFresh) {
+		t.Fatalf("solo fresh in the glitch era probability = %v reason = %b, want below the impossible tier", after.Probability, after.Reason)
+	}
+}
+
+func TestKnownStrategyWindowDoesNotFlagALowKillDesertPerpetualClear(t *testing.T) {
+	inside := bubblePushOffGlitchStart.Add(5 * 24 * time.Hour)
+	outside := bubblePushOffGlitchEnd.Add(5 * 24 * time.Hour)
+	build := func(at time.Time) *Instance {
+		instance := withDuration(newInstance(15, Standard, 1, 5, true, at), 650)
+		return instance
+	}
+
+	inWindow, _ := applyHeuristic(build(inside))
+	afterWindow, _ := applyHeuristic(build(outside))
+
+	if hasBits(inWindow.Reason, TotalInstanceKills) {
+		t.Fatalf("clear inside the bubble push-off window reason = %b (%q), want no TotalInstanceKills", inWindow.Reason, inWindow.Explanation)
+	}
+	if !hasBits(afterWindow.Reason, TotalInstanceKills) {
+		t.Fatalf("same clear after the window reason = %b, want TotalInstanceKills", afterWindow.Reason)
+	}
+}
+
+func TestSoloCheckpointWithFewKillsIsNotFlaggedForKillsAfterTheReset(t *testing.T) {
+	build := func(at time.Time, players int) *Instance {
+		return withDuration(newInstance(9, Standard, players, 3, false, at), 600)
+	}
+
+	afterSolo, _ := applyHeuristic(build(afterPatch970, 1))
+	beforeSolo, _ := applyHeuristic(build(beforePatch970, 1))
+	afterFullTeam, _ := applyHeuristic(build(afterPatch970, 6))
+
+	if hasBits(afterSolo.Reason, TotalInstanceKills) {
+		t.Fatalf("solo after reset reason = %b, want no TotalInstanceKills", afterSolo.Reason)
+	}
+	if !hasBits(beforeSolo.Reason, TotalInstanceKills) {
+		t.Fatalf("solo before reset reason = %b, want TotalInstanceKills", beforeSolo.Reason)
+	}
+	if !hasBits(afterFullTeam.Reason, TotalInstanceKills) {
+		t.Fatalf("full team after reset reason = %b, want TotalInstanceKills kept for a full team", afterFullTeam.Reason)
+	}
+}
+
+func TestSoloFreshLastWishQueenswalkClearIsNotFlaggedAfterTheReset(t *testing.T) {
+	build := func(at time.Time) *Instance {
+		return withDuration(newInstance(4, Standard, 1, 20, true, at), 300)
+	}
+
+	afterReset, players := applyHeuristic(build(afterPatch970))
+	beforeReset, _ := applyHeuristic(build(beforePatch970))
+
+	if afterReset.Probability > Threshold {
+		t.Fatalf("solo fresh Last Wish after reset probability = %v (%q), want <= %v", afterReset.Probability, afterReset.Explanation, Threshold)
+	}
+	for id, p := range players {
+		if p.Probability > Threshold {
+			t.Fatalf("player %d probability = %v (%q), want <= %v", id, p.Probability, p.Explanation, Threshold)
+		}
+	}
+	if beforeReset.Probability <= Threshold {
+		t.Fatalf("same clear before the reset probability = %v, want flagged", beforeReset.Probability)
+	}
+}

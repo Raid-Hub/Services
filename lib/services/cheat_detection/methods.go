@@ -13,6 +13,41 @@ var crafteningEnd = time.Date(2023, 9, 18, 4, 00, 9, 0, time.UTC)
 // Bubble push-off glitch spread ~2026-06-14 (checkpoint lowmans + Pantheon boss push).
 // Patched 2026-06-23 weekly reset (17:00 UTC).
 var patch970Reset = time.Date(2026, time.June, 9, 17, 0, 0, 0, time.UTC)
+
+// Raids whose checkpoints are routinely cleared solo or duo since the 9.7.0 reset: lowman teams break encounter
+// mechanics with the universal cannon glitch (a full active-effects table stops wipe mechanics from applying)
+// and the perk overload glitch (tetherable desync clones). Neither shows in a PGCR, so a smaller team is not evidence.
+const (
+	firstGlitchEraRaid = 4
+	lastGlitchEraRaid  = 14
+)
+
+// Per-raid floors for glitch-era solo and duo checkpoint clears, set below the fastest 0.5% observed on prod since the
+// reset (Last Wish 158s, Garden 117s, Deep Stone 37s, Vault 43s, Vow 30s, King's Fall 38s, Root 142s, Crota's End 58s,
+// Salvation's Edge 77s). Salvation's Edge keeps its one minute floor.
+var glitchEraCheckpointFloor = map[int8]time.Duration{
+	4:  60 * time.Second,
+	7:  60 * time.Second,
+	8:  20 * time.Second,
+	9:  20 * time.Second,
+	10: 15 * time.Second,
+	11: 20 * time.Second,
+	12: 60 * time.Second,
+	13: 30 * time.Second,
+	14: 60 * time.Second,
+}
+
+func (h ActivityHeuristic) glitchEraCheckpointLowman() []LowmanData {
+	floor := glitchEraCheckpointFloor[h.ActivityId]
+	return []LowmanData{
+		{MinPlayers: 1, MinTime: floor},
+		{MinPlayers: 2, MinTime: floor},
+	}
+}
+
+// First verified solo flawless Master Vault of Glass full runs after the 9.7.0 reset (TheSnazzzyRock stream, 2026-11-28).
+var soloFreshVaultOfGlassGlitchEra = time.Date(2026, time.November, 28, 0, 0, 0, 0, time.UTC)
+
 var duoGardenOfSalvationFirstEncounter = time.Date(2026, time.September, 21, 9, 35, 0, 0, time.UTC)
 
 var bubblePushOffGlitchStart = time.Date(2026, time.June, 14, 0, 0, 0, 0, time.UTC)
@@ -33,6 +68,11 @@ func skipLowmanForKnownStrat(instance *Instance) bool {
 
 	// Finisher knock-off (like Crota checkpoint) — any player count can clear.
 	if instance.Activity == 102 && instance.Version == pantheonVersionMorgethSurpassing {
+		return true
+	}
+
+	// Last Wish solo and duo clears since the reset skip to Riven with the UCG Queenswalk method (a mainstream loot farm).
+	if instance.Activity == 4 && instance.PlayerCount <= 2 && instance.DateCompleted.After(patch970Reset) {
 		return true
 	}
 
@@ -70,8 +110,19 @@ func (h ActivityHeuristic) apply(instance *Instance) (ResultTuple, map[int64]Res
 	var lowmanReasonBit uint64
 	var lowmanExplanation string
 
+	knownStrat := instance.Completed && skipLowmanForKnownStrat(instance)
+	if knownStrat {
+		// the strategy kills bosses with a few shots, so the kill floors say nothing about the clear
+		h.MinFreshKills = 0
+		h.MinCheckpointKills = 0
+		h.SpeedrunCurve = nil
+	} else if h.isGlitchEraCheckpoint(instance) && instance.PlayerCount <= 2 {
+		// lowman teams skip the adds that a full team's kill floor counts
+		h.MinCheckpointKills = 0
+	}
+
 	if instance.Completed {
-		if skipLowmanForKnownStrat(instance) {
+		if knownStrat {
 			lowmanPrb, lowmanReasonBit, lowmanExplanation = nilResult()
 		} else if instance.Fresh != nil && *instance.Fresh {
 			lowmanPrb, lowmanReasonBit, lowmanExplanation = h.applyFreshLowman(instance)
@@ -100,7 +151,16 @@ func (h ActivityHeuristic) applyFreshLowman(instance *Instance) (float64, uint64
 	return nilResult()
 }
 
+func (h ActivityHeuristic) isGlitchEraCheckpoint(instance *Instance) bool {
+	return instance.Completed && (instance.Fresh == nil || !*instance.Fresh) &&
+		h.ActivityId >= firstGlitchEraRaid && h.ActivityId <= lastGlitchEraRaid && instance.DateCompleted.After(patch970Reset)
+}
+
 func (h ActivityHeuristic) applyCheckpointLowman(instance *Instance) (float64, uint64, string) {
+	if h.isGlitchEraCheckpoint(instance) {
+		return h.iterateLowmanData(stringOfVersion(Any), h.glitchEraCheckpointLowman(), instance, true)
+	}
+
 	versionH, versionExists := h.CheckpointLowman[instance.Version]
 	if versionExists {
 		return h.iterateLowmanData(stringOfVersion(instance.Version), versionH, instance, true)
