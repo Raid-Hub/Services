@@ -361,7 +361,12 @@ func (h ActivityHeuristic) applyGeneral(instance *Instance, lowmanPrb float64, l
 			explanations = append(explanations, fmt.Sprintf("cheated speedrun participation: %.4f", cheatedSpeedrunParticipationPrb))
 		}
 
-		cheatedInstanceKillsPrb := participationRatioPercentage * totalKillsCheatPrb
+		// A fresh clear with about one kill per player or fewer cannot be fought through, so no one carried anyone: every finisher is part of it.
+		killsParticipation := participationRatioPercentage
+		if instance.Completed && isFresh && totalInstanceKills <= instance.PlayerCount && h.MinFreshKills >= minFreshKillFloorForSharedBlame {
+			killsParticipation = max(killsParticipation, presenceParticipation(instance.PlayerCount, player.Finished, player.TimePlayedSeconds, totalTimeForAllPlayers))
+		}
+		cheatedInstanceKillsPrb := killsParticipation * totalKillsCheatPrb
 		if cheatedInstanceKillsPrb > PlayerThreshold {
 			reason |= TotalInstanceKills
 			explanations = append(explanations, fmt.Sprintf("total instance kills participation: %.4f", cheatedInstanceKillsPrb))
@@ -599,3 +604,7 @@ func (p Player) killsCheatProbability(totalInstanceKills int, totalPlayerSeconds
 
 	return prbAtLeastTwo(allProbs), bits, explanations
 }
+
+// minFreshKillFloorForSharedBlame keeps shared blame to activities whose fresh clears have a real kill floor.
+// Checkpoint completions are left out: short single-encounter runs with a handful of kills are a legitimate way to play.
+const minFreshKillFloorForSharedBlame = 20
