@@ -253,15 +253,10 @@ func parsePGCRToInstance(report *bungie.DestinyPostGameCarnageReport) (*dto.Inst
 	}
 	result.Fresh = normalizeFresh(activityHash, fresh)
 
-	switch {
-	case !result.Completed || !deathless:
-		result.Flawless = new(bool) // false
-	case activityHash == morgethSurpassingHash:
-		// Fresh is unknown here, so deaths are the only signal flawless can rest on.
-		flawless := true
-		result.Flawless = &flawless
-	default:
+	if result.Completed && deathless {
 		result.Flawless = result.Fresh
+	} else {
+		result.Flawless = new(bool) // false
 	}
 
 	return &result, false, nil
