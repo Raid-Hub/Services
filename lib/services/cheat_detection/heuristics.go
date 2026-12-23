@@ -487,6 +487,10 @@ var GardenOfSalvationHeuristic = ActivityHeuristic{
 	FreshLowman: map[int][]LowmanData{
 		0: {
 			{
+				MinPlayers:    2,
+				CheatedChance: 0.10,
+			},
+			{
 				MinPlayers: 3,
 			},
 		},

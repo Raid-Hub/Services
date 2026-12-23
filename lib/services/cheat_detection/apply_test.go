@@ -341,3 +341,15 @@ func TestSoloFreshVaultOfGlassIsImpossibleFromPatch970(t *testing.T) {
 		}
 	}
 }
+
+func TestDuoFreshGardenOfSalvationIsPossible(t *testing.T) {
+	duo, _ := applyHeuristic(newInstance(7, Standard, 2, 1500, true, afterPatch970))
+	solo, _ := applyHeuristic(newInstance(7, Standard, 1, 1500, true, afterPatch970))
+
+	if duo.Probability >= 0.99 || hasBits(duo.Reason, TooFewPlayersFresh) {
+		t.Fatalf("duo fresh probability = %v reason = %b, want below the impossible tier", duo.Probability, duo.Reason)
+	}
+	if solo.Probability < 0.99 || !hasBits(solo.Reason, TooFewPlayersFresh) {
+		t.Fatalf("solo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", solo.Probability, solo.Reason)
+	}
+}

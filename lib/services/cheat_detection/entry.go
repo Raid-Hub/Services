@@ -8,7 +8,7 @@ import (
 // Logger is declared in database_layer.go
 
 const (
-	CheatCheckVersion = "beta-2.3.0"
+	CheatCheckVersion = "beta-2.4.0"
 	Threshold         = 0.05
 	PlayerThreshold   = 0.02
 )
