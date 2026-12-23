@@ -26,7 +26,7 @@ const (
 	botMaxProbability     = 0.95
 
 	// A smaller team doing this is harder to explain than a full one, so the run thresholds shrink by a flat
-	// factor per team size, and by up to botHomogeneityMaxShrink as the runs' kills per minute become
+	// factor per team size, and by up to botHomogeneityMaxShrink as the runs' kill counts become
 	// identical. The clock hours threshold never shrinks: a person sleeps whatever their team size.
 	botSoloShrink           = 0.5
 	botDuoShrink            = 0.7
@@ -36,11 +36,10 @@ const (
 
 // ChainRun is one completed run of a player.
 type ChainRun struct {
-	DateStarted       time.Time
-	DateCompleted     time.Time
-	DurationSeconds   int
-	Kills             int
-	TimePlayedSeconds int
+	DateStarted     time.Time
+	DateCompleted   time.Time
+	DurationSeconds int
+	Kills           int
 }
 
 func (r ChainRun) follows(previous ChainRun) bool {
@@ -75,22 +74,20 @@ func (h RunHistory) ActiveHours() int {
 	return len(hours)
 }
 
-// KillsHomogeneity is 1 when every run killed at the same rate per minute played and falls toward 0 as the
-// rates spread out. The mean is offset by one so runs that barely kill anything are not scored on noise.
+// KillsHomogeneity is 1 when every run has the same number of kills and falls toward 0 as the counts spread
+// out. The mean is offset by one so runs that barely kill anything are not scored on noise.
 func (h RunHistory) KillsHomogeneity() float64 {
 	if len(h) < 2 {
 		return 0
 	}
-	rates := make([]float64, len(h))
 	var sum float64
-	for i, run := range h {
-		rates[i] = float64(run.Kills) * 60 / math.Max(1, float64(run.TimePlayedSeconds))
-		sum += rates[i]
+	for _, run := range h {
+		sum += float64(run.Kills)
 	}
 	mean := sum / float64(len(h))
 	var variance float64
-	for _, rate := range rates {
-		variance += (rate - mean) * (rate - mean)
+	for _, run := range h {
+		variance += (float64(run.Kills) - mean) * (float64(run.Kills) - mean)
 	}
 	spread := math.Sqrt(variance/float64(len(h))) / (mean + 1)
 	return 1 - math.Min(1, spread)
@@ -117,7 +114,7 @@ func botTeamShrink(playerCount int, isRaid bool) float64 {
 
 // botChainProbability is the chance that a player with this many chained runs across this many clock
 // hours of the last day is a bot. Both must be high, so a long single session is not enough. The run
-// thresholds shrink for lowman teams and for runs with identical kill rates.
+// thresholds shrink for lowman teams and for runs with identical kill counts.
 func botChainProbability(chainedRuns, activeHours int, teamShrink, killsHomogeneity float64) float64 {
 	shrink := teamShrink * (1 - botHomogeneityMaxShrink*killsHomogeneity)
 	return botMaxProbability *

@@ -130,7 +130,7 @@ func getInstance(instanceId int64) (*Instance, error) {
 }
 
 // loadChainedRuns reads each finished player's runs over the day ending at this instance, which includes
-// the instance itself, and summarizes how repetitive, how round-the-clock and how uniform in kills per minute they are.
+// the instance itself, and summarizes how repetitive, how round-the-clock and how uniform in kills per instance they are.
 func loadChainedRuns(instance *Instance) error {
 	if !instance.Completed {
 		return nil
@@ -141,7 +141,7 @@ func loadChainedRuns(instance *Instance) error {
 			continue
 		}
 		rows, err := postgres.DB.Query(`
-			SELECT i.date_started, i.date_completed, i.duration, ip.time_played_seconds,
+			SELECT i.date_started, i.date_completed, i.duration,
 				COALESCE((SELECT SUM(ic.kills) FROM instance_character ic
 					WHERE ic.instance_id = i.instance_id AND ic.membership_id = ip.membership_id), 0)
 			FROM instance_player ip
@@ -156,7 +156,7 @@ func loadChainedRuns(instance *Instance) error {
 		var history RunHistory
 		for rows.Next() {
 			var run ChainRun
-			if err := rows.Scan(&run.DateStarted, &run.DateCompleted, &run.DurationSeconds, &run.TimePlayedSeconds, &run.Kills); err != nil {
+			if err := rows.Scan(&run.DateStarted, &run.DateCompleted, &run.DurationSeconds, &run.Kills); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan runs of %d: %w", player.MembershipId, err)
 			}

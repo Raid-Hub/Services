@@ -63,16 +63,15 @@ func TestRunHistoryKillsHomogeneity(t *testing.T) {
 	uniform := historyOf(20, 150, 10*time.Second)
 	varied := historyOf(20, 150, 10*time.Second)
 	for i := range uniform {
-		uniform[i].Kills, uniform[i].TimePlayedSeconds = 30, 150
-		varied[i].TimePlayedSeconds = 150
+		uniform[i].Kills = 30
 		varied[i].Kills = 5 + (i%4)*60
 	}
 
 	if got := uniform.KillsHomogeneity(); got < 0.99 {
-		t.Fatalf("identical kill rates scored %v, want ~1", got)
+		t.Fatalf("identical kill counts scored %v, want ~1", got)
 	}
 	if got := varied.KillsHomogeneity(); got > 0.5 {
-		t.Fatalf("widely varying kill rates scored %v, want <= 0.5", got)
+		t.Fatalf("widely varying kill counts scored %v, want <= 0.5", got)
 	}
 	if got := historyOf(1, 150, 0).KillsHomogeneity(); got != 0 {
 		t.Fatalf("a single run scored %v, want 0", got)
@@ -95,15 +94,15 @@ func TestBotChainProbability(t *testing.T) {
 		{"a farmer's 100 back to back runs in one session", 100, 6, 1, 0, func(p float64) bool { return p == 0 }},
 		{"150 runs in a long evening session", 150, 11, 1, 0, func(p float64) bool { return p == 0 }},
 		{"a very long single session of 300 runs in 10 hours", 300, 10, 1, 0, func(p float64) bool { return p == 0 }},
-		{"a solo farmer with identical kill rates still sleeps", 300, 10, botSoloShrink, 1, func(p float64) bool { return p == 0 }},
+		{"a solo farmer with identical kill counts still sleeps", 300, 10, botSoloShrink, 1, func(p float64) bool { return p == 0 }},
 		{"round the clock but light volume", 80, 24, 1, 0, func(p float64) bool { return p == 0 }},
 		{"heavy volume across most of the day", 200, 18, 1, 0, func(p float64) bool { return p > 0.25 && p < 0.85 }},
 		{"a bot's 300 runs across all 24 hours", 300, 24, 1, 0, func(p float64) bool { return p >= 0.85 }},
 		{"solo raises the same day over a full team", 150, 20, botSoloShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
 		{"solo scores higher than duo", 150, 20, botSoloShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, botDuoShrink, 0) }},
 		{"duo scores higher than trio", 150, 20, botDuoShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, botTrioShrink, 0) }},
-		{"identical kill rates raise the same day", 150, 20, 1, 1, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
-		{"a solo with identical kill rates around the clock needs far fewer runs", 100, 24, botSoloShrink, 1, func(p float64) bool { return p > 0.5 && botChainProbability(100, 24, 1, 0) == 0 }},
+		{"identical kill counts raise the same day", 150, 20, 1, 1, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
+		{"a solo with identical kill counts around the clock needs far fewer runs", 100, 24, botSoloShrink, 1, func(p float64) bool { return p > 0.5 && botChainProbability(100, 24, 1, 0) == 0 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
