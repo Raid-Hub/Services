@@ -1,4 +1,4 @@
-package main
+package processing
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	retryChainHeader = "x-chain-id"
+	RetryChainHeader = "x-chain-id"
 	// retryChainTTL must exceed the longest retry delay (30m) so a waiting chain keeps its claim.
 	retryChainTTL = time.Hour
 )
@@ -36,7 +36,7 @@ func NewRetryChains(store ChainStore) *RetryChains {
 // the retry republish so the next attempt is recognised as the same chain. A store error admits
 // the message so a Redis outage never stalls crawling.
 func (c *RetryChains) Admit(ctx context.Context, queue, dedupeKey string, headers map[string]any, redelivered bool) (chainID string, admitted bool, err error) {
-	chainID, _ = headers[retryChainHeader].(string)
+	chainID, _ = headers[RetryChainHeader].(string)
 	if chainID == "" {
 		chainID = uuid.NewString()
 	}

@@ -34,10 +34,10 @@ type Worker struct {
 	wg                  *utils.ReadOnlyWaitGroup // API availability wait group
 	channel             <-chan amqp.Delivery
 	processor           processing.ProcessorFunc
-	done                chan struct{}  // Channel that closes when worker is finished
-	currentMsg          *amqp.Delivery // Current message being processed (for retry count tracking)
-	delayedExchangeName string         // Name of the delayed exchange for retry messages
-	chains              *RetryChains   // Non-nil when the topic limits itself to one retry chain per dedupe key
+	done                chan struct{}           // Channel that closes when worker is finished
+	currentMsg          *amqp.Delivery          // Current message being processed (for retry count tracking)
+	delayedExchangeName string                  // Name of the delayed exchange for retry messages
+	chains              *processing.RetryChains // Non-nil when the topic limits itself to one retry chain per dedupe key
 }
 
 // Run starts the worker and kicks off the polling
@@ -126,7 +126,7 @@ func (w *Worker) handleMessage(msg amqp.Delivery) {
 				if msg.Headers == nil {
 					msg.Headers = amqp.Table{}
 				}
-				msg.Headers[retryChainHeader] = chainID
+				msg.Headers[processing.RetryChainHeader] = chainID
 			}
 			if err := w.republishForRetry(msg, newRetryCount); err != nil {
 				w.Fatal("MESSAGE_REPUBLISH_ERROR", err, nil)

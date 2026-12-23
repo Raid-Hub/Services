@@ -62,7 +62,7 @@ type TopicManager struct {
 	config processing.TopicConfig
 	ctx    context.Context
 	apiWG  *utils.ReadOnlyWaitGroup
-	chains *RetryChains
+	chains *processing.RetryChains
 
 	// All fields are private to encapsulate the manager's internal state
 	activeWorkers int
@@ -196,7 +196,7 @@ func startTopicManager(topic processing.Topic, ctx context.Context) (*TopicManag
 		apiWG: apiWG,
 	}
 	if topicConfig.DedupeKey != nil {
-		topicManager.chains = NewRetryChains(NewRedisChainStore(rdb.Client))
+		topicManager.chains = processing.NewRetryChains(processing.NewRedisChainStore(rdb.Client))
 	}
 
 	// Start with initial worker count

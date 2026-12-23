@@ -1,4 +1,4 @@
-package main
+package processing
 
 import (
 	"context"
@@ -49,7 +49,7 @@ func TestRetryChains(t *testing.T) {
 	t.Run("the live chain keeps being admitted on each retry", func(t *testing.T) {
 		chains := NewRetryChains(newFakeChainStore())
 		id, _, _ := chains.Admit(ctx, "player_crawl", "42", nil, false)
-		_, admitted, _ := chains.Admit(ctx, "player_crawl", "42", map[string]any{retryChainHeader: id}, false)
+		_, admitted, _ := chains.Admit(ctx, "player_crawl", "42", map[string]any{RetryChainHeader: id}, false)
 		if !admitted {
 			t.Fatal("retry of the live chain was dropped, so the player would never be crawled")
 		}
