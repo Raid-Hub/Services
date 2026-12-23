@@ -66,6 +66,7 @@ const (
 	TooFast
 	TooFewPlayersCheckpoint
 	TooFewPlayersFresh
+	BotPattern
 )
 
 type ResultTuple struct {
@@ -102,6 +103,7 @@ type Player struct {
 	Finished          bool        `json:"finished"`
 	TimePlayedSeconds int         `json:"timePlayedSeconds"`
 	IsFirstClear      bool        `json:"isFirstClear"`
+	ChainedRuns       int         `json:"chainedRuns"`
 	Sherpas           int         `json:"sherpas"`
 	Characters        []Character `json:"characters"`
 }
