@@ -117,3 +117,20 @@ func (s BotSignal) kills(membershipId int64, instanceIds []int64) (map[int64]int
 	}
 	return kills, nil
 }
+
+const (
+	// MinFlaggedRuns is how many flagged runs in the stream window an account needs to be evaluated.
+	MinFlaggedRuns = 3
+	// botWaiverProbability is the bot score at which an account is evaluated with fewer flagged runs.
+	botWaiverProbability = 0.5
+)
+
+// Evaluates reports whether the nightly stream should evaluate this account: it has enough flagged runs,
+// or its bot score is high enough to waive that minimum. The bot score is the only exception.
+func (s BotSignal) Evaluates(flag PlayerInstanceFlagStats, now time.Time) bool {
+	if flag.FlaggedCount >= MinFlaggedRuns {
+		return true
+	}
+	score, err := s.Score(flag.MembershipId, now)
+	return err == nil && score.Probability >= botWaiverProbability
+}

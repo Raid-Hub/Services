@@ -91,6 +91,9 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for flag := range flags {
+				if !(cheat_detection.BotSignal{}).Evaluates(flag, time.Now()) {
+					continue
+				}
 				lvl, cheaterAccountProbability, cheaterFlags, raised := cheat_detection.UpdatePlayerCheatLevel(flag, emblems)
 
 				if lvl >= 0 {
