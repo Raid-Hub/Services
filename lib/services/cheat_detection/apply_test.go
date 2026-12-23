@@ -341,3 +341,15 @@ func TestSoloFreshVaultOfGlassIsImpossibleFromPatch970(t *testing.T) {
 		}
 	}
 }
+
+func TestDuoFreshGardenOfSalvationIsPossibleOnlyFromFirstEncounterClip(t *testing.T) {
+	before, _ := applyHeuristic(newInstance(7, Standard, 2, 1500, true, duoGardenOfSalvationFirstEncounter.Add(-time.Hour)))
+	after, _ := applyHeuristic(newInstance(7, Standard, 2, 1500, true, duoGardenOfSalvationFirstEncounter.Add(time.Hour)))
+
+	if before.Probability < 0.99 || !hasBits(before.Reason, TooFewPlayersFresh) {
+		t.Fatalf("duo fresh before the first clip probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", before.Probability, before.Reason)
+	}
+	if after.Probability >= 0.99 || hasBits(after.Reason, TooFewPlayersFresh) {
+		t.Fatalf("duo fresh after the first clip probability = %v reason = %b, want below the impossible tier", after.Probability, after.Reason)
+	}
+}

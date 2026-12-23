@@ -487,6 +487,11 @@ var GardenOfSalvationHeuristic = ActivityHeuristic{
 	FreshLowman: map[int][]LowmanData{
 		0: {
 			{
+				MinPlayers:    2,
+				CheatedChance: 0.10,
+				Range:         []DateRange{{Start: duoGardenOfSalvationFirstEncounter, End: time.Date(2099, time.December, 31, 17, 0, 0, 0, time.UTC)}},
+			},
+			{
 				MinPlayers: 3,
 			},
 		},
