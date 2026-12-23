@@ -45,3 +45,15 @@ func applyHeuristic(instance *Instance) (ResultTuple, map[int64]ResultTuple) {
 var (
 	cleanDate = time.Date(2026, time.March, 10, 12, 0, 0, 0, time.UTC)
 )
+
+func withDuration(instance *Instance, seconds int) *Instance {
+	instance.DurationSeconds = seconds
+	instance.DateStarted = instance.DateCompleted.Add(-time.Duration(seconds) * time.Second)
+	for i := range instance.Players {
+		instance.Players[i].TimePlayedSeconds = seconds
+		for c := range instance.Players[i].Characters {
+			instance.Players[i].Characters[c].TimePlayedSeconds = seconds
+		}
+	}
+	return instance
+}

@@ -278,3 +278,66 @@ func TestSoloResultIsMergedOntoTheOnlyPlayer(t *testing.T) {
 		t.Fatalf("player %v / instance %v disagree for a solo clear", p, result)
 	}
 }
+
+var (
+	beforePatch970 = time.Date(2026, time.June, 8, 12, 0, 0, 0, time.UTC)
+	afterPatch970  = time.Date(2026, time.June, 10, 12, 0, 0, 0, time.UTC)
+)
+
+func TestSoloMasterSalvationsEdgeCheckpointIsPossibleOnlyFromPatch970(t *testing.T) {
+	before, _ := applyHeuristic(newInstance(14, Master, 1, 100, false, beforePatch970))
+	after, _ := applyHeuristic(newInstance(14, Master, 1, 100, false, afterPatch970))
+
+	if before.Probability < 0.99 || !hasBits(before.Reason, TooFewPlayersCheckpoint) {
+		t.Fatalf("pre-patch solo Master checkpoint probability = %v reason = %b, want >= 0.99 with TooFewPlayersCheckpoint", before.Probability, before.Reason)
+	}
+	if after.Probability >= 0.99 || hasBits(after.Reason, TooFewPlayersCheckpoint) {
+		t.Fatalf("post-patch solo Master checkpoint probability = %v reason = %b, want below the impossible tier", after.Probability, after.Reason)
+	}
+}
+
+func TestMasterSalvationsEdgeCheckpointFloorIsOneMinute(t *testing.T) {
+	ninetySeconds, _ := applyHeuristic(withDuration(newInstance(14, Master, 1, 100, false, afterPatch970), 90))
+	thirtySeconds, _ := applyHeuristic(withDuration(newInstance(14, Master, 1, 100, false, afterPatch970), 30))
+
+	if hasBits(ninetySeconds.Reason, FastLowmanCheckpoint) {
+		t.Fatalf("90 second solo reason = %b, must not carry FastLowmanCheckpoint", ninetySeconds.Reason)
+	}
+	if !hasBits(thirtySeconds.Reason, FastLowmanCheckpoint) {
+		t.Fatalf("30 second solo reason = %b, want FastLowmanCheckpoint", thirtySeconds.Reason)
+	}
+}
+
+func TestDuoFreshSalvationsEdgeIsPossibleOnlyFromPatch970(t *testing.T) {
+	before, _ := applyHeuristic(newInstance(14, Standard, 2, 1500, true, beforePatch970))
+	after, _ := applyHeuristic(newInstance(14, Standard, 2, 1500, true, afterPatch970))
+
+	if before.Probability < 0.99 || !hasBits(before.Reason, TooFewPlayersFresh) {
+		t.Fatalf("pre-patch duo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", before.Probability, before.Reason)
+	}
+	if after.Probability >= 0.99 || hasBits(after.Reason, TooFewPlayersFresh) {
+		t.Fatalf("post-patch duo fresh probability = %v reason = %b, want below the impossible tier", after.Probability, after.Reason)
+	}
+}
+
+func TestSoloFreshSalvationsEdgeStaysImpossible(t *testing.T) {
+	result, _ := applyHeuristic(newInstance(14, Master, 1, 1500, true, afterPatch970))
+
+	if result.Probability < 0.99 || !hasBits(result.Reason, TooFewPlayersFresh) {
+		t.Fatalf("solo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", result.Probability, result.Reason)
+	}
+}
+
+func TestSoloFreshVaultOfGlassIsImpossibleFromPatch970(t *testing.T) {
+	for _, version := range []int{Standard, Master} {
+		before, _ := applyHeuristic(newInstance(9, version, 1, 1500, true, beforePatch970))
+		after, _ := applyHeuristic(newInstance(9, version, 1, 1500, true, afterPatch970))
+
+		if before.Probability >= 0.99 || hasBits(before.Reason, TooFewPlayersFresh) {
+			t.Fatalf("version %d pre-patch solo fresh probability = %v reason = %b, want below the impossible tier", version, before.Probability, before.Reason)
+		}
+		if after.Probability < 0.99 || !hasBits(after.Reason, TooFewPlayersFresh) {
+			t.Fatalf("version %d post-patch solo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", version, after.Probability, after.Reason)
+		}
+	}
+}
