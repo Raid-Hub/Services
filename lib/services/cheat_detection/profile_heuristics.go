@@ -296,6 +296,9 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 	if data.IsWhitelisted {
 		return -1, cheaterAccountChance, bitFlags
 	}
+	if data.Profile == nil {
+		return -1, cheaterAccountChance, bitFlags
+	}
 
 	minCheatLevel := GetMinimumCheatLevel(flag, cheaterAccountChance)
 
