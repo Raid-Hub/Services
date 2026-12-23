@@ -316,18 +316,21 @@ func GetMinimumCheatLevel(flag PlayerInstanceFlagStats, cheaterAccountChance flo
 	}
 }
 
-func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal) (int, float64, uint64) {
+// UpdatePlayerCheatLevel raises the player's level to what their flags, account and bot score earn. The last
+// result reports whether the stored level went up in this call.
+func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal) (int, float64, uint64, bool) {
 	cheaterAccountChance, bitFlags, data, err := GetCheaterAccountChance(flag.MembershipId, emblems)
 	if err != nil {
 		// the account could not be read, so it keeps its level until the next run reads it
-		return -1, 0, 0
+		return -1, 0, 0, false
 	}
 	if data.IsWhitelisted {
-		return -1, cheaterAccountChance, bitFlags
+		return -1, cheaterAccountChance, bitFlags, false
 	}
 
 	minCheatLevel := minimumCheatLevel(flag, cheaterAccountChance, data.Bot.Probability)
 
+	raised := false
 	if minCheatLevel > data.CurrentCheatLevel {
 		logger.Info(CHEAT_LEVEL_UPDATED, map[string]any{
 			logging.MEMBERSHIP_ID: flag.MembershipId,
@@ -342,6 +345,8 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 			logger.Warn(CHEAT_LEVEL_UPDATE_ERROR, err, map[string]any{
 				logging.MEMBERSHIP_ID: flag.MembershipId,
 			})
+		} else {
+			raised = true
 		}
 
 		if minCheatLevel == 4 {
@@ -349,7 +354,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 		}
 	}
 
-	return minCheatLevel, cheaterAccountChance, bitFlags
+	return minCheatLevel, cheaterAccountChance, bitFlags, raised
 }
 
 func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterAccountChance float64, bitFlags uint64, data PlayerAccountData) error {
