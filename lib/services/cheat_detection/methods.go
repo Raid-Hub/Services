@@ -378,10 +378,10 @@ func (h ActivityHeuristic) applyGeneral(instance *Instance, lowmanPrb float64, l
 			explanations = append(explanations, fmt.Sprintf("improbable lowman participation: %.4f", playerLowmanPrb))
 		}
 
-		botChainPrb := botChainProbability(player.ChainedRuns)
+		botChainPrb := botChainProbability(player.ChainedRuns, player.ActiveHours)
 		if botChainPrb > PlayerThreshold {
 			reason |= BotPattern
-			explanations = append(explanations, fmt.Sprintf("%d back-to-back repeated clears: %.4f", player.ChainedRuns, botChainPrb))
+			explanations = append(explanations, fmt.Sprintf("%d back-to-back repeated clears across %d hours of the day: %.4f", player.ChainedRuns, player.ActiveHours, botChainPrb))
 		}
 
 		prb := cumulativeProbability(

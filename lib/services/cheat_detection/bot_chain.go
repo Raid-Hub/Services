@@ -13,12 +13,17 @@ const (
 	botChainDurationFloor     = 5
 	botChainDurationTolerance = 0.1
 
-	botChainMaxRuns  = 150
-	botChainLookback = 24 * time.Hour
+	// The pattern is read over this long a window ending at the run being checked.
+	botChainWindow = 24 * time.Hour
 
-	// Chain length at which a run alone is 50% likely to be a bot's. Chains of 5 to 9 runs are routine
-	// farming among busy players, so the curve stays under PlayerThreshold until about 7.
-	botChainHalfLength = 40.0
+	// A person farming a clear does about 100 back-to-back runs in one session and then sleeps, so the
+	// term is zero below botChainedRunsFloor chained runs or botActiveHoursFloor distinct clock hours
+	// and only reaches full strength at the ceilings, which bots hit by running day and night.
+	botChainedRunsFloor   = 120
+	botChainedRunsCeiling = 250
+	botActiveHoursFloor   = 12
+	botActiveHoursCeiling = 20
+	botMaxProbability     = 0.95
 )
 
 // ChainRun is one completed run of a player.
@@ -37,21 +42,37 @@ func (r ChainRun) follows(previous ChainRun) bool {
 	return math.Abs(float64(r.DurationSeconds-previous.DurationSeconds)) <= tolerance
 }
 
-// ChainedRunsBefore counts how many of the previous runs, newest first, chain unbroken into this one.
-func (r ChainRun) ChainedRunsBefore(previous []ChainRun) int {
+// RunHistory is a player's completed runs, oldest first.
+type RunHistory []ChainRun
+
+// ChainedRuns counts the runs that chain directly onto the run before them.
+func (h RunHistory) ChainedRuns() int {
 	chained := 0
-	next := r
-	for _, run := range previous {
-		if !next.follows(run) {
-			break
+	for i := 1; i < len(h); i++ {
+		if h[i].follows(h[i-1]) {
+			chained++
 		}
-		chained++
-		next = run
 	}
 	return chained
 }
 
-func botChainProbability(chainedRuns int) float64 {
-	n := float64(chainedRuns)
-	return n * n / (n*n + botChainHalfLength*botChainHalfLength)
+// ActiveHours counts the distinct clock hours in which a run completed.
+func (h RunHistory) ActiveHours() int {
+	hours := make(map[time.Time]struct{})
+	for _, run := range h {
+		hours[run.DateCompleted.UTC().Truncate(time.Hour)] = struct{}{}
+	}
+	return len(hours)
+}
+
+func ramp(value, floor, ceiling int) float64 {
+	return math.Min(1, math.Max(0, float64(value-floor)/float64(ceiling-floor)))
+}
+
+// botChainProbability is the chance that a player with this many chained runs across this many clock
+// hours of the last day is a bot. Both must be high, so a long single session is not enough.
+func botChainProbability(chainedRuns, activeHours int) float64 {
+	return botMaxProbability *
+		ramp(chainedRuns, botChainedRunsFloor, botChainedRunsCeiling) *
+		ramp(activeHours, botActiveHoursFloor, botActiveHoursCeiling)
 }

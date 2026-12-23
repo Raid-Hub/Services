@@ -104,6 +104,7 @@ type Player struct {
 	TimePlayedSeconds int         `json:"timePlayedSeconds"`
 	IsFirstClear      bool        `json:"isFirstClear"`
 	ChainedRuns       int         `json:"chainedRuns"`
+	ActiveHours       int         `json:"activeHours"`
 	Sherpas           int         `json:"sherpas"`
 	Characters        []Character `json:"characters"`
 }

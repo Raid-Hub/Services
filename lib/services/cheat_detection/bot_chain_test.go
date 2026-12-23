@@ -5,86 +5,99 @@ import (
 	"time"
 )
 
-var chainStart = time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+var historyStart = time.Date(2026, time.December, 20, 0, 30, 0, 0, time.UTC)
 
-// chainOf builds runs newest first, each lasting seconds and starting gap after the previous completed.
-func chainOf(count, seconds int, gap time.Duration) (ChainRun, []ChainRun) {
-	runs := make([]ChainRun, count+1)
-	started := chainStart
-	for i := count; i >= 0; i-- {
-		runs[i] = ChainRun{DateStarted: started, DateCompleted: started.Add(time.Duration(seconds) * time.Second), DurationSeconds: seconds}
-		started = runs[i].DateCompleted.Add(gap)
+// historyOf builds count runs, oldest first, each lasting seconds and starting gap after the previous completed.
+func historyOf(count, seconds int, gap time.Duration) RunHistory {
+	history := make(RunHistory, count)
+	started := historyStart
+	for i := range history {
+		completed := started.Add(time.Duration(seconds) * time.Second)
+		history[i] = ChainRun{DateStarted: started, DateCompleted: completed, DurationSeconds: seconds}
+		started = completed.Add(gap)
 	}
-	return runs[0], runs[1:]
+	return history
 }
 
-func TestChainedRunsBefore(t *testing.T) {
+func TestRunHistoryChainedRuns(t *testing.T) {
 	tests := []struct {
-		name  string
-		build func() (ChainRun, []ChainRun)
-		want  int
+		name    string
+		history func() RunHistory
+		want    int
 	}{
-		{"back to back identical runs all chain", func() (ChainRun, []ChainRun) { return chainOf(30, 150, 10*time.Second) }, 30},
-		{"a break of more than a minute ends the chain", func() (ChainRun, []ChainRun) {
-			current, previous := chainOf(30, 150, 10*time.Second)
-			previous[9].DateCompleted = previous[9].DateCompleted.Add(-2 * time.Minute)
-			previous[9].DateStarted = previous[9].DateStarted.Add(-2 * time.Minute)
-			return current, previous
-		}, 9},
-		{"a run of a different length ends the chain", func() (ChainRun, []ChainRun) {
-			current, previous := chainOf(30, 150, 10*time.Second)
-			previous[4].DurationSeconds = 400
-			return current, previous
-		}, 4},
-		{"runs with a long gap between them never chain", func() (ChainRun, []ChainRun) { return chainOf(30, 150, 15*time.Minute) }, 0},
-		{"no previous runs", func() (ChainRun, []ChainRun) { return chainOf(0, 150, 0) }, 0},
+		{"back to back identical runs chain onto each other", func() RunHistory { return historyOf(31, 150, 10*time.Second) }, 30},
+		{"a break of more than a minute is not chained", func() RunHistory {
+			h := historyOf(31, 150, 10*time.Second)
+			for i := 10; i < len(h); i++ {
+				h[i].DateStarted = h[i].DateStarted.Add(5 * time.Minute)
+				h[i].DateCompleted = h[i].DateCompleted.Add(5 * time.Minute)
+			}
+			return h
+		}, 29},
+		{"a run of a different length is not chained", func() RunHistory {
+			h := historyOf(31, 150, 10*time.Second)
+			h[4].DurationSeconds = 400
+			h[4].DateCompleted = h[4].DateStarted.Add(400 * time.Second)
+			return h
+		}, 28},
+		{"runs with a long gap between them are never chained", func() RunHistory { return historyOf(31, 150, 15*time.Minute) }, 0},
+		{"a single run has nothing to chain onto", func() RunHistory { return historyOf(1, 150, 0) }, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			current, previous := tt.build()
-			if got := current.ChainedRunsBefore(previous); got != tt.want {
+			if got := tt.history().ChainedRuns(); got != tt.want {
 				t.Fatalf("chained runs = %d, want %d", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestBotChainProbabilityTiers(t *testing.T) {
-	// Chains of 5 to 9 are routine for busy human players, so they must stay unflagged; a long chain
-	// has to reach the B and A flag tiers or a bot never accumulates the flags that set its level.
+func TestRunHistoryActiveHours(t *testing.T) {
+	// 30 runs of 150 s with 10 s gaps span about 80 minutes starting at 00:30, so they touch two clock hours.
+	if got := historyOf(30, 150, 10*time.Second).ActiveHours(); got != 2 {
+		t.Fatalf("active hours = %d, want 2", got)
+	}
+}
+
+func TestBotChainProbability(t *testing.T) {
+	// Real farmers do about 100 runs back to back in a session and sleep. Flagging them is the failure
+	// this guards against; the other half is a bot running day and night never reaching the A tier.
 	tests := []struct {
+		name    string
 		chained int
+		hours   int
 		check   func(float64) bool
-		desc    string
 	}{
-		{0, func(p float64) bool { return p == 0 }, "no chain adds nothing"},
-		{5, func(p float64) bool { return p <= PlayerThreshold }, "five back to back runs are not flagged"},
-		{9, func(p float64) bool { return p < 0.06 }, "nine back to back runs stay at the lowest tier"},
-		{40, func(p float64) bool { return p >= 0.5 }, "forty back to back runs reach the B tier"},
-		{110, func(p float64) bool { return p >= 0.85 }, "110 back to back runs reach the A tier"},
+		{"nothing", 0, 0, func(p float64) bool { return p == 0 }},
+		{"a farmer's 100 back to back runs in one session", 100, 6, func(p float64) bool { return p == 0 }},
+		{"150 runs in a long evening session", 150, 11, func(p float64) bool { return p == 0 }},
+		{"a very long single session of 300 runs in 10 hours", 300, 10, func(p float64) bool { return p == 0 }},
+		{"round the clock but light volume", 80, 24, func(p float64) bool { return p == 0 }},
+		{"heavy volume across most of the day", 200, 18, func(p float64) bool { return p > 0.25 && p < 0.85 }},
+		{"a bot's 300 runs across all 24 hours", 300, 24, func(p float64) bool { return p >= 0.85 }},
 	}
 	for _, tt := range tests {
-		t.Run(tt.desc, func(t *testing.T) {
-			if p := botChainProbability(tt.chained); !tt.check(p) {
-				t.Fatalf("probability at %d chained runs = %v", tt.chained, p)
+		t.Run(tt.name, func(t *testing.T) {
+			if p := botChainProbability(tt.chained, tt.hours); !tt.check(p) {
+				t.Fatalf("probability at %d chained runs over %d hours = %v", tt.chained, tt.hours, p)
 			}
 		})
 	}
 }
 
-func TestPlayerOnALongChainIsMarkedBotPattern(t *testing.T) {
+func TestPlayerOnABotScheduleIsMarkedBotPattern(t *testing.T) {
 	instance := newInstance(1, Standard, 4, 400, true, cleanDate)
-	instance.Players[0].ChainedRuns = 60
+	instance.Players[0].ChainedRuns, instance.Players[0].ActiveHours = 300, 24
+	instance.Players[1].ChainedRuns, instance.Players[1].ActiveHours = 100, 6
 
 	_, players := applyHeuristic(instance)
 
-	botPlayer := players[instance.Players[0].MembershipId]
-	if botPlayer.Reason&BotPattern == 0 || botPlayer.Probability < 0.5 {
-		t.Fatalf("player on a 60 run chain: reason=%b probability=%v, want BotPattern and >= 0.5", botPlayer.Reason, botPlayer.Probability)
+	bot := players[instance.Players[0].MembershipId]
+	if bot.Reason&BotPattern == 0 || bot.Probability < 0.85 {
+		t.Fatalf("bot player: reason=%b probability=%v, want BotPattern and >= 0.85", bot.Reason, bot.Probability)
 	}
-	for _, p := range instance.Players[1:] {
-		if players[p.MembershipId].Reason&BotPattern != 0 {
-			t.Fatalf("player %d with no chain was marked BotPattern", p.MembershipId)
-		}
+	farmer := players[instance.Players[1].MembershipId]
+	if farmer.Reason&BotPattern != 0 {
+		t.Fatalf("farmer with 100 chained runs in 6 hours was marked BotPattern (probability %v)", farmer.Probability)
 	}
 }

@@ -129,14 +129,12 @@ func getInstance(instanceId int64) (*Instance, error) {
 	return &instance, loadChainedRuns(&instance)
 }
 
-// loadChainedRuns counts, for each player who finished this instance, how many of their runs immediately
-// before it chain unbroken into it. The newest runs inside the lookback window are enough: a chain ends at
-// its first break and the probability curve flattens well before botChainMaxRuns.
+// loadChainedRuns reads each finished player's runs over the day ending at this instance, which includes
+// the instance itself, and summarizes how repetitive and how round-the-clock they are.
 func loadChainedRuns(instance *Instance) error {
 	if !instance.Completed {
 		return nil
 	}
-	current := ChainRun{DateStarted: instance.DateStarted, DateCompleted: instance.DateCompleted, DurationSeconds: instance.DurationSeconds}
 	for i := range instance.Players {
 		player := &instance.Players[i]
 		if !player.Finished {
@@ -147,30 +145,27 @@ func loadChainedRuns(instance *Instance) error {
 			FROM instance_player ip
 			JOIN instance i ON i.instance_id = ip.instance_id
 			WHERE ip.membership_id = $1 AND ip.completed AND i.completed
-				AND i.instance_id <> $2
-				AND i.date_completed BETWEEN $3 AND $4
-			ORDER BY i.date_completed DESC
-			LIMIT $5`,
-			player.MembershipId, instance.InstanceId,
-			instance.DateStarted.Add(-botChainLookback), instance.DateStarted.Add(botChainMaxOverlap), botChainMaxRuns)
+				AND i.date_completed BETWEEN $2 AND $3
+			ORDER BY i.date_completed`,
+			player.MembershipId, instance.DateCompleted.Add(-botChainWindow), instance.DateCompleted)
 		if err != nil {
-			return fmt.Errorf("load previous runs of %d: %w", player.MembershipId, err)
+			return fmt.Errorf("load runs of %d: %w", player.MembershipId, err)
 		}
-		var previous []ChainRun
+		var history RunHistory
 		for rows.Next() {
 			var run ChainRun
 			if err := rows.Scan(&run.DateStarted, &run.DateCompleted, &run.DurationSeconds); err != nil {
 				rows.Close()
-				return fmt.Errorf("scan previous runs of %d: %w", player.MembershipId, err)
+				return fmt.Errorf("scan runs of %d: %w", player.MembershipId, err)
 			}
-			previous = append(previous, run)
+			history = append(history, run)
 		}
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
-			return fmt.Errorf("read previous runs of %d: %w", player.MembershipId, err)
+			return fmt.Errorf("read runs of %d: %w", player.MembershipId, err)
 		}
-		player.ChainedRuns = current.ChainedRunsBefore(previous)
+		player.ChainedRuns, player.ActiveHours = history.ChainedRuns(), history.ActiveHours()
 	}
 	return nil
 }
