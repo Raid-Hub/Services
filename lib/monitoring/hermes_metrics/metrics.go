@@ -28,7 +28,7 @@ var QueueMessagesProcessed = prometheus.NewCounterVec(
 		Name: "queue_messages_processed_total",
 		Help: "Total number of messages processed by queue workers",
 	},
-	[]string{QUEUE_NAME_DIMENSION, "status"}, // status: "success", "error"
+	[]string{QUEUE_NAME_DIMENSION, "status"}, // status: "success", "error", "deduped", "dropped_max_retries"
 )
 
 var QueueMessageProcessingDuration = prometheus.NewHistogramVec(

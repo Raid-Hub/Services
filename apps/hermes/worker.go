@@ -289,11 +289,12 @@ func (w *Worker) dropMessage(msg amqp.Delivery, retryCount int, maxRetries int, 
 		fields["exchange"] = msg.Exchange
 	}
 	if w.chains != nil {
-		// Chain topics park messages at a finite ceiling by design, so reaching it is not a Sentry-worthy failure.
+		// Chain topics drop messages at a finite ceiling by design, so reaching it is not a Sentry-worthy failure.
 		w.Warn("MESSAGE_EXCEEDED_MAX_RETRIES", processingErr, fields)
 	} else {
 		w.Error("MESSAGE_EXCEEDED_MAX_RETRIES", processingErr, fields)
 	}
+	hermes_metrics.QueueMessagesProcessed.WithLabelValues(w.QueueName, "dropped_max_retries").Inc()
 
 	// Nack with requeue=false to permanently drop the message
 	// This prevents infinite retry loops
