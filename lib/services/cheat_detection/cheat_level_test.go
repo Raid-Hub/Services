@@ -60,3 +60,10 @@ func TestGetCheaterAccountFlagsStrings(t *testing.T) {
 		t.Fatal("no flags must produce no labels")
 	}
 }
+
+func TestBotAccountFlagHasALabel(t *testing.T) {
+	got := GetCheaterAccountFlagsStrings(AccountFlagBot | AccountFlagAge)
+	if len(got) != 2 || got[1] != "Bot" {
+		t.Fatalf("labels = %v, want Age and Bot", got)
+	}
+}
