@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,29 @@ func parseBitmap(bitmapStr string) (uint64, error) {
 	return bitmap, nil
 }
 
+func readInstanceIds(path string) ([]int64, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	ids := []int64{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(line, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid instance id %q: %w", line, err)
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("no instance ids in %s", path)
+	}
+	return ids, nil
+}
+
 func sampleIds(ids []int64) []int64 {
 	if len(ids) > 10 {
 		return ids[:10]
@@ -49,21 +73,35 @@ func sampleIds(ids []int64) []int64 {
 func main() {
 	bitmapStr := flag.String("bitmap", "", "Comma-separated bitmap values to match (e.g., 1024,2048) - values will be combined with OR")
 	dateStr := flag.String("date", "", "Earliest date (RFC3339 format, e.g., 2024-01-01T00:00:00Z) - only flags on or after this date will be cleared")
+	instancesFile := flag.String("instances-file", "", "File with one instance ID per line; when set, only flags on these instances are cleared and -bitmap may be omitted")
 	apply := flag.Bool("apply", false, "Commit the changes; without it the tool computes and logs what would change, then rolls back")
 
 	logging.ParseFlags()
 
-	if *bitmapStr == "" {
-		logger.Fatal("MISSING_BITMAP", fmt.Errorf("bitmap is required"), map[string]any{})
+	if *bitmapStr == "" && *instancesFile == "" {
+		logger.Fatal("MISSING_BITMAP", fmt.Errorf("bitmap is required unless -instances-file is set"), map[string]any{})
 	}
 
 	if *dateStr == "" {
 		logger.Fatal("MISSING_DATE", fmt.Errorf("date is required"), map[string]any{})
 	}
 
-	bitmap, err := parseBitmap(*bitmapStr)
-	if err != nil {
-		logger.Fatal("INVALID_BITMAP", err, map[string]any{"bitmap": *bitmapStr})
+	var bitmap uint64
+	if *bitmapStr != "" {
+		parsed, err := parseBitmap(*bitmapStr)
+		if err != nil {
+			logger.Fatal("INVALID_BITMAP", err, map[string]any{"bitmap": *bitmapStr})
+		}
+		bitmap = parsed
+	}
+
+	onlyInstanceIds := []int64{}
+	if *instancesFile != "" {
+		ids, err := readInstanceIds(*instancesFile)
+		if err != nil {
+			logger.Fatal("INVALID_INSTANCES_FILE", err, map[string]any{"file": *instancesFile})
+		}
+		onlyInstanceIds = ids
 	}
 
 	earliestDate, err := time.Parse(time.RFC3339, *dateStr)
@@ -77,12 +115,13 @@ func main() {
 		"bitmap":          bitmap,
 		"earliest_date":   earliestDate,
 		"current_version": currentVersion,
+		"only_instances":  len(onlyInstanceIds),
 		"apply":           *apply,
 	})
 
 	postgres.Wait()
 
-	result, err := cheat_detection.ClearFlagsByBitmap(bitmap, earliestDate, currentVersion, *apply)
+	result, err := cheat_detection.ClearFlagsByBitmap(bitmap, earliestDate, currentVersion, onlyInstanceIds, *apply)
 	if err != nil {
 		logger.Fatal("CLEAR_FLAGS_ERROR", err, map[string]any{})
 	}
