@@ -111,8 +111,8 @@ func (h ActivityHeuristic) apply(instance *Instance) (ResultTuple, map[int64]Res
 	var lowmanExplanation string
 
 	knownStrat := instance.Completed && skipLowmanForKnownStrat(instance)
-	if knownStrat {
-		// the strategy kills bosses with a few shots, so the kill floors say nothing about the clear
+	if knownStrat && instance.PlayerCount <= 2 {
+		// a lowman team using the strategy kills bosses with a few shots, so the kill floors say nothing about the clear
 		h.MinFreshKills = 0
 		h.MinCheckpointKills = 0
 		h.SpeedrunCurve = nil
