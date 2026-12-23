@@ -76,7 +76,21 @@ func main() {
 		emblems = cheat_detection.NewEmblemSignal(nil)
 	}
 
-	// step 1: get all player instance flags and check their cheat levels
+	botStart := time.Now()
+	botCandidates := make(map[int64]struct{})
+	candidateIds, err := cheat_detection.BotSignal{}.Candidates(context.Background())
+	if err != nil {
+		logger.Warn("BOT_CANDIDATES_LOAD_ERROR", err, nil)
+	}
+	for _, id := range candidateIds {
+		botCandidates[id] = struct{}{}
+	}
+	logger.Info("BOT_CANDIDATES_LOADED", map[string]any{
+		"candidates": len(botCandidates),
+		"elapsed":    time.Since(botStart).String(),
+	})
+
+	// step 1: get all player instance flags and bot candidates and check their cheat levels
 	flags := make(chan cheat_detection.PlayerInstanceFlagStats)
 
 	wg := sync.WaitGroup{}
@@ -116,7 +130,12 @@ func main() {
 		); err != nil {
 			logger.Warn("ROW_SCAN_ERROR", err, nil)
 		}
+		delete(botCandidates, flag.MembershipId)
 		flags <- flag
+	}
+	// bots accumulate almost no instance flags, so they would otherwise never be checked
+	for id := range botCandidates {
+		flags <- cheat_detection.PlayerInstanceFlagStats{MembershipId: id}
 	}
 	close(flags)
 	wg.Wait()

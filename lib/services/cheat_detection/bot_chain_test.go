@@ -126,20 +126,3 @@ func TestBotChainProbability(t *testing.T) {
 		})
 	}
 }
-
-func TestPlayerWithABotHistoryIsMarkedBotPattern(t *testing.T) {
-	instance := newInstance(1, Standard, 4, 400, true, cleanDate)
-	bot := &instance.Players[0]
-	bot.RecentRuns, bot.ChainedShare, bot.LowmanShare, bot.KillsUniformity = 300, 0.9, 0.8, 0.9
-	normal := &instance.Players[1]
-	normal.RecentRuns, normal.ChainedShare, normal.LowmanShare, normal.KillsUniformity = 300, 0.1, 0.1, 0.1
-
-	_, players := applyHeuristic(instance)
-
-	if got := players[bot.MembershipId]; got.Reason&BotPattern == 0 || got.Probability < 0.85 {
-		t.Fatalf("bot player: reason=%b probability=%v, want BotPattern and >= 0.85", got.Reason, got.Probability)
-	}
-	if got := players[normal.MembershipId]; got.Reason&BotPattern != 0 {
-		t.Fatalf("ordinary player was marked BotPattern (probability %v)", got.Probability)
-	}
-}

@@ -7,6 +7,7 @@ import (
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/utils/logging"
 	"raidhub/lib/web/bungie"
+	"time"
 )
 
 const (
@@ -19,6 +20,7 @@ const (
 	AccountFlagGuardianRank
 	AccountFlagPrivateProfile
 	AccountFlagEmblem
+	AccountFlagBot
 )
 
 func GetCheaterAccountFlagsStrings(flags uint64) []string {
@@ -50,6 +52,9 @@ func GetCheaterAccountFlagsStrings(flags uint64) []string {
 	if flags&AccountFlagEmblem != 0 {
 		flagStrings = append(flagStrings, "Emblem")
 	}
+	if flags&AccountFlagBot != 0 {
+		flagStrings = append(flagStrings, "Bot")
+	}
 	return flagStrings
 }
 
@@ -68,6 +73,7 @@ type PlayerAccountData struct {
 	SoloRatio           float64
 	EmblemFactor        float64
 	ChanceWithoutEmblem float64
+	Bot                 BotScore
 	Profile             *bungie.DestinyProfileComponent
 }
 
@@ -96,6 +102,14 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 			logging.MEMBERSHIP_ID: membershipId,
 		})
 		return -1, 0, data
+	}
+
+	data.Bot, err = BotSignal{}.Score(membershipId, time.Now())
+	if err != nil {
+		logger.Warn(PLAYER_INFO_ERROR, err, map[string]any{
+			logging.MEMBERSHIP_ID: membershipId,
+			logging.OPERATION:     "bot_score",
+		})
 	}
 
 	err = postgres.DB.QueryRow(`
@@ -233,6 +247,11 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		flags |= AccountFlagEmblem
 	}
 
+	botFactor := data.Bot.Probability
+	if botFactor > Threshold {
+		flags |= AccountFlagBot
+	}
+
 	data.ChanceWithoutEmblem = cumulativeProbability(
 		ageFactor,
 		clearsFactor,
@@ -242,6 +261,7 @@ func GetCheaterAccountChance(membershipId int64, emblems *EmblemSignal) (float64
 		dlcSeasonOwnershipFactor,
 		guardianRankFactor,
 		privateProfileFactor,
+		botFactor,
 	)
 	return cumulativeProbability(data.ChanceWithoutEmblem, data.EmblemFactor), flags, data
 }
@@ -297,7 +317,7 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 		return -1, cheaterAccountChance, bitFlags
 	}
 
-	minCheatLevel := GetMinimumCheatLevel(flag, cheaterAccountChance)
+	minCheatLevel := minimumCheatLevel(flag, cheaterAccountChance, data.Bot.Probability)
 
 	if minCheatLevel > data.CurrentCheatLevel {
 		logger.Info(CHEAT_LEVEL_UPDATED, map[string]any{
@@ -305,8 +325,9 @@ func UpdatePlayerCheatLevel(flag PlayerInstanceFlagStats, emblems *EmblemSignal)
 			"bungie_name":         data.BungieName,
 			"previous_level":      data.CurrentCheatLevel,
 			"new_level":           minCheatLevel,
-			"last_played":         data.Profile.DateLastPlayed.UTC().Format("15:04:05"),
-			"emblem_decisive":     GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < minCheatLevel,
+			"last_played":         lastPlayed(data.Profile),
+			"emblem_decisive":     minimumCheatLevel(flag, data.ChanceWithoutEmblem, data.Bot.Probability) < minCheatLevel,
+			"bot_chance":          data.Bot.Probability,
 		})
 		if err := recordAutomaticCheatLevel(flag, minCheatLevel, cheaterAccountChance, bitFlags, data); err != nil {
 			logger.Warn(CHEAT_LEVEL_UPDATE_ERROR, err, map[string]any{
@@ -332,8 +353,8 @@ func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterA
 	_, err = RaiseCheatLevel(tx, []int64{flag.MembershipId}, CheatLevelChange{
 		NewLevel: level,
 		Source:   SourceAutomaticDetection,
-		Reason: fmt.Sprintf("%d flags in the last 60 days (A=%d B=%d C=%d D=%d) with account chance %.3f meet level %d",
-			flag.FlaggedCount, flag.FlagsA, flag.FlagsB, flag.FlagsC, flag.FlagsD, cheaterAccountChance, level),
+		Reason: fmt.Sprintf("%d flags in the last 60 days (A=%d B=%d C=%d D=%d) with account chance %.3f and bot chance %.3f meet level %d",
+			flag.FlaggedCount, flag.FlagsA, flag.FlagsB, flag.FlagsC, flag.FlagsD, cheaterAccountChance, data.Bot.Probability, level),
 		Evidence: map[string]any{
 			"flag_count":             flag.FlaggedCount,
 			"flags_a":                flag.FlagsA,
@@ -342,11 +363,23 @@ func recordAutomaticCheatLevel(flag PlayerInstanceFlagStats, level int, cheaterA
 			"flags_d":                flag.FlagsD,
 			"cheater_account_chance": cheaterAccountChance,
 			"account_flags":          bitFlags,
-			"emblem_decisive":        GetMinimumCheatLevel(flag, data.ChanceWithoutEmblem) < level,
+			"emblem_decisive":        minimumCheatLevel(flag, data.ChanceWithoutEmblem, data.Bot.Probability) < level,
+			"bot_chance":             data.Bot.Probability,
+			"bot_recent_runs":        data.Bot.RecentRuns,
+			"bot_chained_share":      data.Bot.ChainedShare,
+			"bot_lowman_share":       data.Bot.LowmanShare,
+			"bot_kills_uniformity":   data.Bot.KillsUniformity,
 		},
 	})
 	if err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func lastPlayed(profile *bungie.DestinyProfileComponent) string {
+	if profile == nil {
+		return ""
+	}
+	return profile.DateLastPlayed.UTC().Format("15:04:05")
 }
