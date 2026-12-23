@@ -25,13 +25,13 @@ const (
 	botActiveHoursCeiling = 20.0
 	botMaxProbability     = 0.95
 
-	// A lowman team doing this is harder to explain than a full team, so the run thresholds shrink by
-	// up to botLowmanMaxShrink as the activity's lowman probability grows, and by up to
-	// botHomogeneityMaxShrink as the runs' kills per minute become identical. The clock hours threshold
-	// never shrinks: a person sleeps whatever their team size or how repetitive the run is.
-	botLowmanMaxShrink         = 0.5
-	botLowmanFullEffectInverse = 4 // the full shrink applies at a lowman probability of 0.25
-	botHomogeneityMaxShrink    = 0.25
+	// A smaller team doing this is harder to explain than a full one, so the run thresholds shrink by a flat
+	// factor per team size, and by up to botHomogeneityMaxShrink as the runs' kills per minute become
+	// identical. The clock hours threshold never shrinks: a person sleeps whatever their team size.
+	botSoloShrink           = 0.5
+	botDuoShrink            = 0.7
+	botTrioShrink           = 0.85
+	botHomogeneityMaxShrink = 0.25
 )
 
 // ChainRun is one completed run of a player.
@@ -100,11 +100,26 @@ func ramp(value, floor, ceiling float64) float64 {
 	return math.Min(1, math.Max(0, (value-floor)/(ceiling-floor)))
 }
 
+// botTeamShrink is the flat shrink of the run thresholds for a lowman team. A trio is a full team in
+// anything but a raid.
+func botTeamShrink(playerCount int, isRaid bool) float64 {
+	switch {
+	case playerCount == 1:
+		return botSoloShrink
+	case playerCount == 2:
+		return botDuoShrink
+	case playerCount == 3 && isRaid:
+		return botTrioShrink
+	default:
+		return 1
+	}
+}
+
 // botChainProbability is the chance that a player with this many chained runs across this many clock
 // hours of the last day is a bot. Both must be high, so a long single session is not enough. The run
-// thresholds shrink for improbable lowmans and for runs with identical kill rates.
-func botChainProbability(chainedRuns, activeHours int, lowmanPrb, killsHomogeneity float64) float64 {
-	shrink := (1 - botLowmanMaxShrink*math.Min(1, lowmanPrb*botLowmanFullEffectInverse)) * (1 - botHomogeneityMaxShrink*killsHomogeneity)
+// thresholds shrink for lowman teams and for runs with identical kill rates.
+func botChainProbability(chainedRuns, activeHours int, teamShrink, killsHomogeneity float64) float64 {
+	shrink := teamShrink * (1 - botHomogeneityMaxShrink*killsHomogeneity)
 	return botMaxProbability *
 		ramp(float64(chainedRuns), botChainedRunsFloor*shrink, botChainedRunsCeiling*shrink) *
 		ramp(float64(activeHours), botActiveHoursFloor, botActiveHoursCeiling)

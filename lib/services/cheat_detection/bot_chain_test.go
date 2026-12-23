@@ -87,27 +87,29 @@ func TestBotChainProbability(t *testing.T) {
 		name        string
 		chained     int
 		hours       int
-		lowman      float64
+		teamShrink  float64
 		homogeneity float64
 		check       func(float64) bool
 	}{
-		{"nothing", 0, 0, 0, 0, func(p float64) bool { return p == 0 }},
-		{"a farmer's 100 back to back runs in one session", 100, 6, 0, 0, func(p float64) bool { return p == 0 }},
-		{"150 runs in a long evening session", 150, 11, 0, 0, func(p float64) bool { return p == 0 }},
-		{"a very long single session of 300 runs in 10 hours", 300, 10, 0, 0, func(p float64) bool { return p == 0 }},
-		{"a solo farmer with identical kill rates still sleeps", 300, 10, 0.2, 1, func(p float64) bool { return p == 0 }},
-		{"round the clock but light volume", 80, 24, 0, 0, func(p float64) bool { return p == 0 }},
-		{"heavy volume across most of the day", 200, 18, 0, 0, func(p float64) bool { return p > 0.25 && p < 0.85 }},
-		{"a bot's 300 runs across all 24 hours", 300, 24, 0, 0, func(p float64) bool { return p >= 0.85 }},
-		{"solo raises the same day", 150, 20, 0.2, 0, func(p float64) bool { return p > botChainProbability(150, 20, 0, 0) }},
-		{"identical kill rates raise the same day", 150, 20, 0, 1, func(p float64) bool { return p > botChainProbability(150, 20, 0, 0) }},
-		{"a solo with identical kill rates around the clock needs far fewer runs", 100, 24, 0.2, 1, func(p float64) bool { return p > 0.5 && botChainProbability(100, 24, 0, 0) == 0 }},
+		{"nothing", 0, 0, 1, 0, func(p float64) bool { return p == 0 }},
+		{"a farmer's 100 back to back runs in one session", 100, 6, 1, 0, func(p float64) bool { return p == 0 }},
+		{"150 runs in a long evening session", 150, 11, 1, 0, func(p float64) bool { return p == 0 }},
+		{"a very long single session of 300 runs in 10 hours", 300, 10, 1, 0, func(p float64) bool { return p == 0 }},
+		{"a solo farmer with identical kill rates still sleeps", 300, 10, botSoloShrink, 1, func(p float64) bool { return p == 0 }},
+		{"round the clock but light volume", 80, 24, 1, 0, func(p float64) bool { return p == 0 }},
+		{"heavy volume across most of the day", 200, 18, 1, 0, func(p float64) bool { return p > 0.25 && p < 0.85 }},
+		{"a bot's 300 runs across all 24 hours", 300, 24, 1, 0, func(p float64) bool { return p >= 0.85 }},
+		{"solo raises the same day over a full team", 150, 20, botSoloShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
+		{"solo scores higher than duo", 150, 20, botSoloShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, botDuoShrink, 0) }},
+		{"duo scores higher than trio", 150, 20, botDuoShrink, 0, func(p float64) bool { return p > botChainProbability(150, 20, botTrioShrink, 0) }},
+		{"identical kill rates raise the same day", 150, 20, 1, 1, func(p float64) bool { return p > botChainProbability(150, 20, 1, 0) }},
+		{"a solo with identical kill rates around the clock needs far fewer runs", 100, 24, botSoloShrink, 1, func(p float64) bool { return p > 0.5 && botChainProbability(100, 24, 1, 0) == 0 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if p := botChainProbability(tt.chained, tt.hours, tt.lowman, tt.homogeneity); !tt.check(p) {
-				t.Fatalf("probability at %d chained runs over %d hours (lowman %v, homogeneity %v) = %v",
-					tt.chained, tt.hours, tt.lowman, tt.homogeneity, p)
+			if p := botChainProbability(tt.chained, tt.hours, tt.teamShrink, tt.homogeneity); !tt.check(p) {
+				t.Fatalf("probability at %d chained runs over %d hours (team shrink %v, homogeneity %v) = %v",
+					tt.chained, tt.hours, tt.teamShrink, tt.homogeneity, p)
 			}
 		})
 	}
@@ -127,5 +129,29 @@ func TestPlayerOnABotScheduleIsMarkedBotPattern(t *testing.T) {
 	farmer := players[instance.Players[1].MembershipId]
 	if farmer.Reason&BotPattern != 0 {
 		t.Fatalf("farmer with 100 chained runs in 6 hours was marked BotPattern (probability %v)", farmer.Probability)
+	}
+}
+
+func TestBotTeamShrink(t *testing.T) {
+	// A dungeon trio is a normal team, so shrinking it would flag ordinary players; a raid trio is a lowman.
+	tests := []struct {
+		name        string
+		playerCount int
+		isRaid      bool
+		want        float64
+	}{
+		{"solo raid", 1, true, botSoloShrink},
+		{"solo dungeon", 1, false, botSoloShrink},
+		{"duo raid", 2, true, botDuoShrink},
+		{"trio raid", 3, true, botTrioShrink},
+		{"trio dungeon is a full team", 3, false, 1},
+		{"full raid team", 6, true, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := botTeamShrink(tt.playerCount, tt.isRaid); got != tt.want {
+				t.Fatalf("shrink = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
