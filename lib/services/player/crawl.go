@@ -42,8 +42,9 @@ func Crawl(ctx context.Context, membershipId int64) (bool, error) {
 	_, result, err = bungie.ResolveProfile(ctx, membershipId, knownType)
 
 	if err != nil {
-		logger.Warn("BUNGIE_PROFILE_FETCH_ERROR", err, map[string]any{
+		logger.Debug("BUNGIE_PROFILE_FETCH_ERROR", map[string]any{
 			logging.MEMBERSHIP_ID: membershipId,
+			"error":               err.Error(),
 		})
 		if result.BungieErrorCode == bungie.DestinyAccountNotFound || result.BungieErrorCode == bungie.ParameterInvalidRange {
 			// Invalid membership ID - drop with warning
