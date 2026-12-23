@@ -16,6 +16,12 @@ tools:
 # Docker Services
 DOCKER_COMPOSE = docker compose -f docker-compose.yml --env-file ./.env
 
+# Datastore migrations, compose services, crontab and seed data live in the infra repo
+RAIDHUB_INFRA_DIR ?= ../infra
+export RAIDHUB_INFRA_DIR
+POSTGRES_URL ?= postgres://$${POSTGRES_USER:-dev}:$${POSTGRES_PASSWORD:-password}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-raidhub}?sslmode=disable
+CLICKHOUSE_URL ?= clickhouse://default:@localhost:$${CLICKHOUSE_PORT:-9000}/default
+
 # Development Commands (Recommended)
 dev:
 	@echo "Starting RaidHub-Services development environment..."
@@ -72,7 +78,7 @@ cron-dev:
 	$(DOCKER_COMPOSE) up -d --force-recreate cron
 
 cron:
-	crontab ./infrastructure/cron/jobs.crontab
+	crontab $(RAIDHUB_INFRA_DIR)/cron/jobs.crontab
 
 # Database management
 migrate: migrate-postgres migrate-clickhouse
@@ -82,11 +88,11 @@ migrate-%:
 	@case "$*" in \
 		postgres) \
 			echo "Running PostgreSQL migrations..."; \
-			go run ./infrastructure/postgres/migrate/; \
+			goose -dir $(RAIDHUB_INFRA_DIR)/datastores/postgres/migrations postgres "$(POSTGRES_URL)" up; \
 			;; \
 		clickhouse) \
 			echo "Running ClickHouse migrations..."; \
-			go run ./infrastructure/clickhouse/migrate/; \
+			goose -dir $(RAIDHUB_INFRA_DIR)/datastores/clickhouse/migrations clickhouse "$(CLICKHOUSE_URL)" up; \
 			;; \
 		*) \
 			echo "Unknown database: $*"; \
@@ -97,16 +103,16 @@ migrate-%:
 
 
 seed:
-	go run ./tools/seed/
+	SEEDS_DIR=$(RAIDHUB_INFRA_DIR)/datastores/postgres/seeds go run ./tools/seed/
 
 
 config:
 	@echo "✅ Configuration files are now static - no generation needed"
 
-# Sync Grafana dashboards from UI back to infrastructure files
+# Sync Grafana dashboards from UI back to the infra repo
 sync-dashboards:
 	@echo "📥 Syncing Grafana dashboards..."
-	@./infrastructure/grafana/sync-dashboards.sh
+	@$(RAIDHUB_INFRA_DIR)/observability/grafana/sync-dashboards.sh
 
 # Environment file management
 env:

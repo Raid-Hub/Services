@@ -4,6 +4,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  RAIDHUB_INFRA_DIR: ${{ github.workspace }}/infra
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,6 +18,18 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+
+      - name: Check out the infra repo
+        uses: actions/checkout@v4
+        with:
+          repository: Raid-Hub/infra
+          path: infra
+
+      - name: Install goose
+        run: |
+          curl -fsSL -o goose https://github.com/pressly/goose/releases/download/v3.30.2/goose_linux_x86_64
+          echo "82d5818c1f33a28396822ce6bbaa18d05ee1c4591ed4b2257a2395743f2d12b5  goose" | sha256sum -c -
+          sudo install goose /usr/local/bin/goose
 
       - name: Set up environment file
         run: make env
@@ -39,8 +54,11 @@ jobs:
           go build -o /dev/null ./apps/...
           go build -o /dev/null ./tools/...
           go build -o /dev/null ./infrastructure/cron/...
-          go build -o /dev/null ./infrastructure/clickhouse/migrate/...
-          go build -o /dev/null ./infrastructure/postgres/migrate/...
+
+      - name: Run tests
+        env:
+          ENV_PATH: ${{ github.workspace }}/.env
+        run: go test ./...
 
       - name: Start Docker services
         run: make infra

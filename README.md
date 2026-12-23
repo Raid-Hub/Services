@@ -11,7 +11,7 @@ RaidHub Services follows a microservices architecture with clear separation betw
 - **Apps** (`apps/`): Main application services (Atlas, Hermes, Zeus)
 - **Queue Workers** (`lib/messaging/queue-workers/`): Background processing workers for async tasks
 - **Tools** (`tools/`): Utility scripts and one-off tools
-- **Infrastructure** (`infrastructure/`): Database schemas, migrations, cron jobs, and service configs
+- **Infrastructure** (the sibling [`infra`](https://github.com/Raid-Hub/infra) repo, expected at `../infra` or `RAIDHUB_INFRA_DIR`): database migrations, the local compose stack, cron jobs, and observability config. `infrastructure/cron/` here holds only the cron container and manager code
 - **Libraries** (`lib/`): Shared libraries for database connections, messaging, monitoring
 
 ## Documentation
@@ -124,7 +124,7 @@ make seed         # Populate seed data
 ### Configuration
 
 ```bash
-make cron         # Install cron jobs from infrastructure/cron/prod.crontab
+make cron         # Install cron jobs from the infra repo's cron/jobs.crontab
 ```
 
 ## Application Services
@@ -151,7 +151,7 @@ These applications run on a schedule via system crontab:
 - **`cheat-detection`** - Cheat detection and account maintenance (runs 4 times daily)
 - **`refresh-view`** - Refreshes materialized views (runs daily)
 
-Configure in: `infrastructure/cron/prod.crontab`
+Configure in: `cron/jobs.crontab` in the infra repo
 
 ### Manual Tools
 
@@ -209,7 +209,7 @@ make apps
 make cron
 
 # Or run manually
-./bin/process-missed-pgcrs [--gap] [--force] [--workers=<number>] [--retries=<number>]
+./bin/process-missed-pgcrs [--gap] [--force] [--report] [--limit=<number>] [--workers=<number>] [--retries=<number>]
 ./bin/manifest-downloader [--out=<dir>] [--force] [--disk]
 ./bin/leaderboard-clan-crawl [--top=<number>] [--reqs=<number>]
 ./bin/cheat-detection
@@ -254,7 +254,7 @@ RaidHub-Services/
 │   └── messaging/     # Messaging infrastructure
 │       └── queue-workers/  # Background processing workers
 ├── tools/             # Utility scripts
-├── infrastructure/    # Infrastructure config (schemas, migrations, cron, etc.)
+├── infrastructure/    # Cron container and manager (everything else is in the infra repo)
 ├── docs/              # Documentation
 ├── bin/               # Built binaries
 ├── volumes/           # Docker volumes
@@ -275,9 +275,9 @@ make seed     # Seed initial data (definitions, seasons, activities)
 ### Database Structure
 
 - **Multi-Schema Architecture**: `core`, `definitions`, `clan`, `extended`, `raw`, `flagging`, `leaderboard`
-- **Migrations**: `infrastructure/postgres/migrations/` (numbered migration files)
-- **Seeds**: `infrastructure/postgres/seeds/` (JSON-based seed data)
-- **ClickHouse Views**: `infrastructure/clickhouse/views/`
+- **Migrations**: `datastores/postgres/migrations/` in the infra repo (goose; `brew install goose`). Local databases created before the move have no goose table, so recreate them with `make down` and `docker volume rm` of the data volumes, or follow the adopt steps in the infra repo
+- **Seeds**: `datastores/postgres/seeds/` in the infra repo (JSON-based seed data)
+- **ClickHouse Views**: `datastores/clickhouse/views/` in the infra repo
 
 ## Environment Configuration
 
@@ -313,7 +313,7 @@ HADES_WEBHOOK_URL=discord_webhook_url
 
 ### Adding a New Database Migration
 
-1. Create SQL file in `infrastructure/postgres/migrations/`
+1. Add the next numbered SQL file in `datastores/postgres/migrations/` in the infra repo
 2. Follow naming convention: `XXX_description.sql` (where XXX is next number)
 3. Use multi-schema structure (create schemas if needed)
 4. Run with `make migrate`
