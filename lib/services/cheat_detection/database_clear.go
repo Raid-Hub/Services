@@ -115,11 +115,15 @@ func deleteCascadeBlacklistsForPlayers(tx *sql.Tx, membershipIds []int64) (int64
 	`, pq.Array(membershipIds))
 }
 
+// onlyInstancesPredicate is true for every row when the $4 instance list is empty.
+const onlyInstancesPredicate = `(cardinality($4::bigint[]) = 0 OR instance_id = ANY($4::bigint[]))`
+
 // ClearFlagsByBitmap deletes flags matching the bitmap that were written by a version other than
 // currentVersion on or after earliestDate. It then removes only the automatic blacklists those flags
 // no longer back, and resets the cheat level only of flagged players with no remaining flag and no
-// human blacklist. With apply false the transaction is rolled back after computing the result.
-func ClearFlagsByBitmap(bitmap uint64, earliestDate time.Time, currentVersion string, apply bool) (ClearFlagsResult, error) {
+// human blacklist. A non-empty onlyInstanceIds restricts every deletion to those instances; a zero bitmap then
+// matches every flag on them. With apply false the transaction is rolled back after computing the result.
+func ClearFlagsByBitmap(bitmap uint64, earliestDate time.Time, currentVersion string, onlyInstanceIds []int64, apply bool) (ClearFlagsResult, error) {
 	result := ClearFlagsResult{Applied: apply}
 
 	tx, err := postgres.DB.Begin()
@@ -130,37 +134,37 @@ func ClearFlagsByBitmap(bitmap uint64, earliestDate time.Time, currentVersion st
 
 	result.InstanceIds, err = queryInt64s(tx, `
 		SELECT instance_id FROM flag_instance
-		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3
+		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3 AND `+onlyInstancesPredicate+`
 		UNION
 		SELECT instance_id FROM flag_instance_player
-		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3
+		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3 AND `+onlyInstancesPredicate+`
 		ORDER BY instance_id
-	`, bitmap, earliestDate, currentVersion)
+	`, bitmap, earliestDate, currentVersion, pq.Array(onlyInstanceIds))
 	if err != nil {
 		return result, err
 	}
 
 	result.FlaggedPlayerIds, err = queryInt64s(tx, `
 		SELECT DISTINCT membership_id FROM flag_instance_player
-		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3
+		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3 AND `+onlyInstancesPredicate+`
 		ORDER BY membership_id
-	`, bitmap, earliestDate, currentVersion)
+	`, bitmap, earliestDate, currentVersion, pq.Array(onlyInstanceIds))
 	if err != nil {
 		return result, err
 	}
 
 	result.InstanceFlagsDeleted, err = execRowsAffected(tx, `
 		DELETE FROM flag_instance
-		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3
-	`, bitmap, earliestDate, currentVersion)
+		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3 AND `+onlyInstancesPredicate+`
+	`, bitmap, earliestDate, currentVersion, pq.Array(onlyInstanceIds))
 	if err != nil {
 		return result, err
 	}
 
 	result.PlayerFlagsDeleted, err = execRowsAffected(tx, `
 		DELETE FROM flag_instance_player
-		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3
-	`, bitmap, earliestDate, currentVersion)
+		WHERE (cheat_check_bitmask & $1) = $1 AND flagged_at >= $2 AND cheat_check_version != $3 AND `+onlyInstancesPredicate+`
+	`, bitmap, earliestDate, currentVersion, pq.Array(onlyInstanceIds))
 	if err != nil {
 		return result, err
 	}
