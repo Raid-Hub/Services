@@ -82,13 +82,13 @@ func TestHighAccountChanceWithoutBotEvidenceEarnsNoLevel(t *testing.T) {
 }
 
 func TestBotLikeAccountBelowTheChanceFloorEarnsNoLevel(t *testing.T) {
-	if got := (BotSignal{}).MinimumLevel(0.4, AccountFlagBot); got != 0 {
-		t.Fatalf("level = %d, want 0 below chance 0.45", got)
+	if got := (BotSignal{}).MinimumLevel(0.35, AccountFlagBot); got != 0 {
+		t.Fatalf("level = %d, want 0 below chance 0.4", got)
 	}
 }
 
-func TestBotLikeAccountAtAHalfEarnsLevelTwo(t *testing.T) {
-	if got := (BotSignal{}).MinimumLevel(0.5, AccountFlagBot); got != 2 {
-		t.Fatalf("level = %d, want 2 for a chained-run account at chance 0.5", got)
+func TestBotLikeAccountAtFortyPercentEarnsLevelTwo(t *testing.T) {
+	if got := (BotSignal{}).MinimumLevel(0.44, AccountFlagBot); got != 2 {
+		t.Fatalf("level = %d, want 2 for a chained zero-kill account at chance 0.44", got)
 	}
 }

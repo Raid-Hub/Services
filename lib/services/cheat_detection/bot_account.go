@@ -124,7 +124,7 @@ const (
 	// MinFlaggedRuns is how many flagged runs in the stream window an account needs to be evaluated.
 	MinFlaggedRuns = 3
 	// botWaiverProbability is the bot score at which an account is evaluated with fewer flagged runs.
-	botWaiverProbability = 0.5
+	botWaiverProbability = 0.4
 )
 
 // Evaluates reports whether the nightly stream should evaluate this account: it has enough flagged runs,
@@ -189,7 +189,7 @@ func (s BotSignal) Candidates(ctx context.Context) ([]int64, error) {
 
 const (
 	// botChanceFloor is the account chance, with the Bot factor set, at which an account earns a level without any flagged run.
-	botChanceFloor = 0.45
+	botChanceFloor = 0.4
 	// botChanceLevel hides the account from leaderboards without blacklisting it: that needs flagged runs.
 	botChanceLevel = 2
 )
