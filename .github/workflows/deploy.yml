@@ -72,4 +72,4 @@ jobs:
             echo "host runs $running, expected $EXPECTED_SHA" >&2
             exit 1
           fi
-          "${SSH[@]}" "systemctl is-active atlas hermes zeus"
+          "${SSH[@]}" "systemctl is-active atlas hermes iris zeus"

@@ -7,6 +7,7 @@ import (
 	"raidhub/lib/monitoring/atlas_metrics"
 	"raidhub/lib/monitoring/global_metrics"
 	"raidhub/lib/monitoring/hermes_metrics"
+	"raidhub/lib/monitoring/iris_metrics"
 	"raidhub/lib/monitoring/zeus_metrics"
 	"raidhub/lib/utils/logging"
 	"strconv"
@@ -60,6 +61,15 @@ func RegisterHermesMetrics(portOverride string) {
 	}
 
 	if metricsPort, ok := loadMetricsPort(port); ok {
+		serveMetrics(metricsPort)
+	}
+}
+
+// RegisterIrisMetrics registers Iris-specific metrics and starts the metrics server
+func RegisterIrisMetrics() {
+	iris_metrics.Register()
+
+	if metricsPort, ok := loadMetricsPort(env.IrisMetricsPort); ok {
 		serveMetrics(metricsPort)
 	}
 }
