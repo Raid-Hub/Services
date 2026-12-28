@@ -77,6 +77,7 @@ var (
 	// Metrics export ports (for Prometheus scraping)
 	AtlasMetricsPort  string
 	HermesMetricsPort string
+	IrisMetricsPort   string
 	ZeusMetricsPort   string
 
 	// Logging file descriptors
@@ -169,6 +170,7 @@ func init() {
 	// Metrics export ports (for Prometheus scraping)
 	AtlasMetricsPort = requireEnv("ATLAS_METRICS_PORT")
 	HermesMetricsPort = requireEnv("HERMES_METRICS_PORT")
+	IrisMetricsPort = getEnvWithDefault("IRIS_METRICS_PORT", "8084")
 	ZeusMetricsPort = requireEnv("ZEUS_METRICS_PORT")
 
 	// Initialize stdout/stderr file descriptors

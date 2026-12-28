@@ -76,6 +76,17 @@ services:
       - redis
       - zeus
 
+  iris:
+    <<: *app-services
+    container_name: raidhub-iris
+    build:
+      <<: *app-build
+      args:
+        APP_NAME: iris
+    depends_on:
+      - postgres
+      - clickhouse
+
   cron:
     container_name: raidhub-cron
     <<: *app-services

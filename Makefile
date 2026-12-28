@@ -1,12 +1,12 @@
 SHELL := /bin/bash
 
-.PHONY: seed tools migrate compose env rebuild-apps rebuild-app recreate-apps recreate-app atlas hermes zeus apps config sync-dashboards infra
+.PHONY: seed tools migrate compose env rebuild-apps rebuild-app recreate-apps recreate-app atlas hermes iris zeus apps config sync-dashboards infra
 # Go Binaries (optional - for production tool binaries)
 GO_BUILD = go build
 BIN_DIR = ./bin/
 TOOLS_DIR = ./tools/
 
-default: tools atlas hermes zeus
+default: tools atlas hermes iris zeus
 
 
 tools:
@@ -49,8 +49,8 @@ infra:
 	$(DOCKER_COMPOSE) up -d postgres rabbitmq clickhouse prometheus loki promtail grafana
 
 apps-dev:
-	$(DOCKER_COMPOSE) build hermes atlas zeus
-	$(DOCKER_COMPOSE) up -d --force-recreate hermes atlas zeus
+	$(DOCKER_COMPOSE) build hermes atlas iris zeus
+	$(DOCKER_COMPOSE) up -d --force-recreate hermes atlas iris zeus
 
 atlas-dev:
 	$(DOCKER_COMPOSE) build atlas
@@ -65,6 +65,13 @@ hermes-dev:
 
 hermes:
 	go build -o ./bin/hermes ./apps/hermes/
+
+iris-dev:
+	$(DOCKER_COMPOSE) build iris
+	$(DOCKER_COMPOSE) up -d --force-recreate iris
+
+iris:
+	go build -o ./bin/iris ./apps/iris/
 
 zeus-dev:
 	$(DOCKER_COMPOSE) build zeus

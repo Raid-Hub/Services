@@ -1,6 +1,6 @@
 FROM golang:1.25-alpine AS build
 
-# Build arg to select which app to build, e.g. hermes, atlas, zeus
+# Build arg to select which app to build, e.g. hermes, atlas, iris, zeus
 ARG APP_NAME
 
 WORKDIR /src

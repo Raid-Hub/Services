@@ -24,6 +24,7 @@ dc_resource("grafana", labels=["metrics-logging"])
 dc_resource("atlas", labels=["app"])
 dc_resource("zeus", labels=["app"])
 dc_resource("hermes", labels=["app"]) 
+dc_resource("iris", labels=["app"])
 
 # =============================================================================
 # TOOLS
