@@ -489,6 +489,7 @@ Services in `lib/services/` are organized by business domain with clear boundari
 
 - **Worker**: Polls the outbox, writes whole instances and removals to ClickHouse, then clears what it copied
 - **Delivery**: At least once. A repeated batch is harmless because the highest version of an instance wins
+- **Bulk changes**: Instances are read in parallel, and a quarter of each batch is the newest changes, so new runs do not wait behind a backlog
 
 #### `cheat_detection/` - Anti-Cheat System
 

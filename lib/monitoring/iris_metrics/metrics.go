@@ -25,9 +25,19 @@ var InstanceReplicationRows = prometheus.NewCounterVec(
 	[]string{"kind"}, // kind: "instance", "removal"
 )
 
+var InstanceReplicationStageDuration = prometheus.NewHistogramVec(
+	prometheus.HistogramOpts{
+		Name:    "instance_replication_stage_duration_seconds",
+		Help:    "Time a batch of instance changes spends in each stage",
+		Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+	},
+	[]string{"stage"}, // stage: "read", "write", "clear"
+)
+
 // Register registers all Iris-specific metrics with Prometheus
 func Register() {
 	prometheus.MustRegister(InstanceOutboxOldestAge)
 	prometheus.MustRegister(InstanceReplicationBatches)
 	prometheus.MustRegister(InstanceReplicationRows)
+	prometheus.MustRegister(InstanceReplicationStageDuration)
 }
