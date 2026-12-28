@@ -169,7 +169,7 @@ These services run continuously and are started with `make up`:
 
 #### Iris - ClickHouse Copy
 
-**Purpose**: Copies changed instances from Postgres to the ClickHouse `instance_replica` table. Iris reads the IDs in `core.instance_outbox`, so any write that queues an ID there reaches ClickHouse, whichever program made it. A Postgres advisory lock keeps it to one running copy.
+**Purpose**: Copies changed instances from Postgres to the ClickHouse `instance_replica` table. Iris reads the IDs in `clickhouse_sync.instance_outbox`, so any write that queues an ID there reaches ClickHouse, whichever program made it. A Postgres advisory lock keeps it to one running copy.
 
 ### Scheduled Services (Cron Jobs)
 

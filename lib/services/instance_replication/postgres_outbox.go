@@ -14,7 +14,7 @@ import (
 // Advisory locks share one number space per database, so this must stay unique among the callers of pg_advisory_lock.
 const outboxLockId = 1760001
 
-// PostgresOutbox reads core.instance_outbox. The lock belongs to one connection, so every statement runs on it:
+// PostgresOutbox reads clickhouse_sync.instance_outbox. The lock belongs to one connection, so every statement runs on it:
 // losing the connection loses the lock and fails the batch together.
 type PostgresOutbox struct {
 	db   *sql.DB
@@ -68,7 +68,7 @@ func (o *PostgresOutbox) Next(ctx context.Context, limit int) (Batch, error) {
 	if err != nil || len(batch.Changes) == 0 {
 		return batch, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT nextval('core.instance_replica_version')`).Scan(&batch.Version); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT nextval('clickhouse_sync.instance_replica_version')`).Scan(&batch.Version); err != nil {
 		return Batch{}, fmt.Errorf("taking a replica version: %w", err)
 	}
 	batch.Instances, err = reader.instances(batch.Changes)
@@ -84,7 +84,7 @@ func (o *PostgresOutbox) Clear(ctx context.Context, changes []Change) error {
 	for i, c := range changes {
 		seqs[i] = c.Seq
 	}
-	if _, err := o.conn.ExecContext(ctx, `DELETE FROM core.instance_outbox WHERE seq = ANY($1)`, pq.Array(seqs)); err != nil {
+	if _, err := o.conn.ExecContext(ctx, `DELETE FROM clickhouse_sync.instance_outbox WHERE seq = ANY($1)`, pq.Array(seqs)); err != nil {
 		return fmt.Errorf("clearing %d changes: %w", len(changes), err)
 	}
 	return nil
@@ -125,7 +125,7 @@ func (r snapshotReader) changes(limit int) (Batch, error) {
 		return nil
 	}, `
 		SELECT seq, instance_id, old_date_completed, EXTRACT(EPOCH FROM NOW() - queued_at)
-		FROM core.instance_outbox
+		FROM clickhouse_sync.instance_outbox
 		ORDER BY seq LIMIT $1`, limit)
 	return batch, err
 }
