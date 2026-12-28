@@ -74,6 +74,7 @@ func (w Worker) CopyNext(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
+	started := time.Now()
 	batch, err := w.outbox.Next(ctx, batchSize)
 	if err != nil {
 		return 0, w.failed("read_error", err)
@@ -82,18 +83,27 @@ func (w Worker) CopyNext(ctx context.Context) (int, error) {
 	if len(batch.Changes) == 0 {
 		return 0, nil
 	}
+	started = w.timed("read", started)
 
 	if err := w.replica.Write(ctx, batch); err != nil {
 		return 0, w.failed("write_error", err)
 	}
+	started = w.timed("write", started)
 	if err := w.outbox.Clear(ctx, batch.Changes); err != nil {
 		return 0, w.failed("clear_error", err)
 	}
+	w.timed("clear", started)
 
 	iris_metrics.InstanceReplicationBatches.WithLabelValues("success").Inc()
 	iris_metrics.InstanceReplicationRows.WithLabelValues("instance").Add(float64(len(batch.Instances)))
 	iris_metrics.InstanceReplicationRows.WithLabelValues("removal").Add(float64(len(batch.Removals())))
 	return len(batch.Changes), nil
+}
+
+// timed records how long a stage took and returns when the next one starts.
+func (w Worker) timed(stage string, started time.Time) time.Time {
+	iris_metrics.InstanceReplicationStageDuration.WithLabelValues(stage).Observe(time.Since(started).Seconds())
+	return time.Now()
 }
 
 func (w Worker) failed(status string, err error) error {
