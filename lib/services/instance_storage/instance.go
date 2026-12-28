@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"raidhub/lib/dto"
 	"raidhub/lib/messaging/messages"
+	"raidhub/lib/services/bots"
 	"raidhub/lib/services/player"
 	"raidhub/lib/services/stats"
 	"sync"
@@ -27,6 +28,16 @@ func Store(tx *sql.Tx, inst *dto.Instance) (*StoreSideEffects, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+
+	participants := make([]bots.Participant, len(inst.Players))
+	for i, p := range inst.Players {
+		participants[i] = bots.Participant{MembershipId: p.Player.MembershipId, Finished: p.Finished, TimePlayedSeconds: p.TimePlayedSeconds}
+	}
+	roster, err := bots.LoadRoster(tx, participants)
+	if err != nil {
+		return nil, false, err
+	}
+	inst.PlayerCount = roster.TeamSize(participants)
 
 	isDuplicate, err := insertInstance(tx, inst)
 	if err != nil {
