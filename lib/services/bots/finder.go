@@ -18,9 +18,9 @@ type Activity struct {
 	EarlyExits   int   `json:"earlyExits"`
 }
 
-// LooksLikeShuttle reports whether the account finishes at most one run in a hundred and leaves
+// LooksLikeTaxi reports whether the account finishes at most one run in a hundred and leaves
 // most of them within the cut-off.
-func (a Activity) LooksLikeShuttle(minRuns int) bool {
+func (a Activity) LooksLikeTaxi(minRuns int) bool {
 	return a.Runs >= minRuns && a.Completions*100 <= a.Runs && a.EarlyExits*2 > a.Runs
 }
 
@@ -49,7 +49,7 @@ func NewFinder(db *sql.DB, activity driver.Conn) Finder {
 	return Finder{db: db, activity: activity}
 }
 
-// Find returns the unregistered accounts that look like shuttles in runs completed since the given time.
+// Find returns the unregistered accounts that look like taxis in runs completed since the given time.
 func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activity, error) {
 	registered, err := f.registered(ctx)
 	if err != nil {
@@ -75,7 +75,7 @@ func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activ
 			Completions:  int(completions),
 			EarlyExits:   int(earlyExits),
 		}
-		if !registered[membershipId] && a.LooksLikeShuttle(minRuns) {
+		if !registered[membershipId] && a.LooksLikeTaxi(minRuns) {
 			found = append(found, a)
 		}
 	}

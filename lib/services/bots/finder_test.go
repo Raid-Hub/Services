@@ -2,7 +2,7 @@ package bots
 
 import "testing"
 
-func TestLooksLikeShuttle(t *testing.T) {
+func TestLooksLikeTaxi(t *testing.T) {
 	cases := []struct {
 		name     string
 		activity Activity
@@ -15,8 +15,8 @@ func TestLooksLikeShuttle(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := c.activity.LooksLikeShuttle(100); got != c.want {
-				t.Fatalf("LooksLikeShuttle = %v, want %v", got, c.want)
+			if got := c.activity.LooksLikeTaxi(100); got != c.want {
+				t.Fatalf("LooksLikeTaxi = %v, want %v", got, c.want)
 			}
 		})
 	}

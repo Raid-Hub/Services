@@ -11,7 +11,7 @@ import (
 	"raidhub/lib/utils/logging"
 )
 
-var logger = logging.NewLogger("find-bots")
+var logger = logging.NewLogger("find-taxis")
 
 func main() {
 	days := flag.Int("days", 30, "How many days of completed runs to look at")
@@ -30,20 +30,20 @@ func main() {
 
 	found, err := finder.Find(ctx, time.Now().AddDate(0, 0, -*days), *minRuns)
 	if err != nil {
-		logger.Fatal("BOT_FIND_FAILED", err, map[string]any{})
+		logger.Fatal("TAXI_FIND_FAILED", err, map[string]any{})
 	}
 	for _, account := range found {
 		if *apply {
 			if err := finder.Propose(ctx, account); err != nil {
-				logger.Fatal("BOT_PROPOSE_FAILED", err, map[string]any{logging.MEMBERSHIP_ID: account.MembershipId})
+				logger.Fatal("TAXI_PROPOSE_FAILED", err, map[string]any{logging.MEMBERSHIP_ID: account.MembershipId})
 			}
 		}
-		logger.Info("BOT_CANDIDATE_FOUND", map[string]any{
+		logger.Info("TAXI_CANDIDATE_FOUND", map[string]any{
 			logging.MEMBERSHIP_ID: account.MembershipId,
 			"runs":                account.Runs,
 			"completions":         account.Completions,
 			"early_exits":         account.EarlyExits,
 		})
 	}
-	logger.Info("BOT_FIND_DONE", map[string]any{"found": len(found), "applied": *apply})
+	logger.Info("TAXI_FIND_DONE", map[string]any{"found": len(found), "applied": *apply})
 }
