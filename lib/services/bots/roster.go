@@ -27,6 +27,15 @@ func NewRoster(membershipIds []int64) Roster {
 	return Roster{approved: approved}
 }
 
+// With returns the roster as it would be if the account were approved.
+func (r Roster) With(membershipId int64) Roster {
+	approved := map[int64]bool{membershipId: true}
+	for id := range r.approved {
+		approved[id] = true
+	}
+	return Roster{approved: approved}
+}
+
 // TeamSize counts the players, leaving out approved bots that did not finish and left early.
 func (r Roster) TeamSize(players []Participant) int {
 	size := 0
