@@ -1,4 +1,4 @@
-package bots
+package taxis
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func (r Recounter) Recount(ctx context.Context, membershipId int64, apply bool) 
 		batch, err := r.ids(ctx, `
 			SELECT instance_id FROM core.instance_player
 			WHERE membership_id = $1 AND instance_id > $2 AND NOT completed AND time_played_seconds < $3
-			ORDER BY instance_id LIMIT $4`, membershipId, cursor, shuttleCutoffSeconds, recountBatchSize)
+			ORDER BY instance_id LIMIT $4`, membershipId, cursor, taxiCutoffSeconds, recountBatchSize)
 		if err != nil {
 			return result, fmt.Errorf("listing runs of account %d: %w", membershipId, err)
 		}
