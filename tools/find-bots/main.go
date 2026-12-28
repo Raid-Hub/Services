@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"flag"
+	"time"
 
+	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/services/bots"
 	"raidhub/lib/utils/logging"
@@ -12,8 +14,7 @@ import (
 var logger = logging.NewLogger("find-bots")
 
 func main() {
-	// Instance ids grow by roughly 1.3 million a day, so the default covers about a month.
-	idWindow := flag.Int64("ids", 40_000_000, "How many of the latest instance ids to look at")
+	days := flag.Int("days", 30, "How many days of completed runs to look at")
 	minRuns := flag.Int("min-runs", 100, "Runs an account needs in the window to be judged")
 	apply := flag.Bool("apply", false, "Add the accounts found as candidates; without it only report them")
 	logging.ParseFlags()
@@ -23,10 +24,11 @@ func main() {
 	defer recoverSentry()
 
 	postgres.Wait()
+	clickhouse.Wait()
 	ctx := context.Background()
-	finder := bots.NewFinder(postgres.DB)
+	finder := bots.NewFinder(postgres.DB, clickhouse.DB)
 
-	found, err := finder.Find(ctx, *idWindow, *minRuns)
+	found, err := finder.Find(ctx, time.Now().AddDate(0, 0, -*days), *minRuns)
 	if err != nil {
 		logger.Fatal("BOT_FIND_FAILED", err, map[string]any{})
 	}
