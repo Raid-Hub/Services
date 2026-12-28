@@ -116,7 +116,7 @@ func redactCallbackURLForLog(raw string) string {
 
 // postSubscriptionInstanceJSON POSTs JSON to the partner URL with X-RaidHub-Key from env.
 // If SUBSCRIPTION_WEBHOOK_RELAY_URL is set, POSTs to that URL instead with the same body and headers,
-// plus Authorization: Bearer (same value as X-RaidHub-Key) and X-RaidHub-Destination (true partner URL).
+// plus Authorization: Bearer (SUBSCRIPTION_WEBHOOK_RELAY_SECRET) and X-RaidHub-Destination (true partner URL).
 func postSubscriptionInstanceJSON(ctx context.Context, partnerURL string, inst any) error {
 	payload, err := json.Marshal(inst)
 	if err != nil {
@@ -132,6 +132,11 @@ func postSubscriptionInstanceJSON(ctx context.Context, partnerURL string, inst a
 	// the real partner URL in X-RaidHub-Destination. Empty/unset env means direct POST to partnerURL only.
 	relay := strings.TrimSpace(env.SubscriptionWebhookRelayURL)
 	if relay != "" {
+		relaySecret := strings.TrimSpace(env.SubscriptionWebhookRelaySecret)
+		if relaySecret == "" {
+			return processing.NewUnretryableError(fmt.Errorf(
+				"SUBSCRIPTION_WEBHOOK_RELAY_SECRET is not set (required when SUBSCRIPTION_WEBHOOK_RELAY_URL is set)"))
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, relay, bytes.NewReader(payload))
 		if err != nil {
 			return err
@@ -139,7 +144,7 @@ func postSubscriptionInstanceJSON(ctx context.Context, partnerURL string, inst a
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(HTTPCallbackSecretHeader, partnerKey)
 		req.Header.Set(HTTPDestinationHeader, partnerURL)
-		req.Header.Set("Authorization", "Bearer "+partnerKey)
+		req.Header.Set("Authorization", "Bearer "+relaySecret)
 		return doHTTPCallbackResponse(req, relay)
 	}
 

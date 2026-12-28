@@ -57,8 +57,11 @@ var (
 	// SubscriptionHTTPWebhookSecret is sent as X-RaidHub-Key on http_callback POSTs.
 	// Optional at process start; subscription delivery enforces it when posting http_callback.
 	SubscriptionHTTPWebhookSecret string
-	// SubscriptionWebhookRelayURL when set: http_callback POSTs go here instead of the partner URL (e.g. https://outbound-webhooks.raidhub.io/); partner URL is sent as X-RaidHub-Destination. Authorization: Bearer uses the same value as SUBSCRIPTION_HTTP_WEBHOOK_SECRET. discord_webhook deliveries never use the relay (direct to Discord).
+	// SubscriptionWebhookRelayURL when set: http_callback POSTs go here instead of the partner URL (e.g. https://outbound-webhooks.raidhub.io/); partner URL is sent as X-RaidHub-Destination. Authorization: Bearer uses SubscriptionWebhookRelaySecret. discord_webhook deliveries never use the relay (direct to Discord).
 	SubscriptionWebhookRelayURL string
+	// SubscriptionWebhookRelaySecret is sent as Authorization: Bearer on relayed http_callback POSTs.
+	// Optional at process start; subscription delivery enforces it when SUBSCRIPTION_WEBHOOK_RELAY_URL is set.
+	SubscriptionWebhookRelaySecret string
 	// SubscriptionDestDisableAfterConsecutiveFailures sets subscriptions.destination is_active false after this many recorded failures (default 10). See RecordDestinationDeliveryOutcome.
 	SubscriptionDestDisableAfterConsecutiveFailures int
 
@@ -152,6 +155,7 @@ func init() {
 
 	SubscriptionHTTPWebhookSecret = getEnv("SUBSCRIPTION_HTTP_WEBHOOK_SECRET")
 	SubscriptionWebhookRelayURL = getEnv("SUBSCRIPTION_WEBHOOK_RELAY_URL")
+	SubscriptionWebhookRelaySecret = getEnv("SUBSCRIPTION_WEBHOOK_RELAY_SECRET")
 	SubscriptionDestDisableAfterConsecutiveFailures = getEnvIntPositiveWithDefault("SUBSCRIPTION_DEST_DISABLE_AFTER_CONSECUTIVE_FAILURES", 10)
 
 	// Config
