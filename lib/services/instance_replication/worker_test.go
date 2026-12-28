@@ -19,17 +19,17 @@ func TestRemovals(t *testing.T) {
 	cases := []struct {
 		name      string
 		changes   []Change
-		instances []*dto.Instance
+		instances []Instance
 		want      []Removal
 	}{
 		{"an edit that keeps the date removes nothing", []Change{{InstanceId: 7, StaleDateCompleted: &noon}},
-			[]*dto.Instance{{InstanceId: 7, DateCompleted: noon.In(time.FixedZone("", 3600))}}, nil},
+			[]Instance{{Instance: dto.Instance{InstanceId: 7, DateCompleted: noon.In(time.FixedZone("", 3600))}}}, nil},
 		{"a moved date removes only the old row", []Change{{InstanceId: 7, StaleDateCompleted: &noon}, {InstanceId: 7, StaleDateCompleted: &one}},
-			[]*dto.Instance{{InstanceId: 7, DateCompleted: one}}, []Removal{{7, noon}}},
+			[]Instance{{Instance: dto.Instance{InstanceId: 7, DateCompleted: one}}}, []Removal{{7, noon}}},
 		{"a deleted run is removed", []Change{{InstanceId: 7}, {InstanceId: 7, StaleDateCompleted: &noon}},
 			nil, []Removal{{7, noon}}},
 		{"another run at the same time does not protect a deleted one", []Change{{InstanceId: 7, StaleDateCompleted: &noon}},
-			[]*dto.Instance{{InstanceId: 8, DateCompleted: noon}}, []Removal{{7, noon}}},
+			[]Instance{{Instance: dto.Instance{InstanceId: 8, DateCompleted: noon}}}, []Removal{{7, noon}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

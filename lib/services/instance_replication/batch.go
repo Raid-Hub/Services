@@ -19,8 +19,15 @@ type Batch struct {
 	// Version orders copies of the same instance in ClickHouse: the highest wins.
 	Version   uint64
 	Changes   []Change
-	Instances []*dto.Instance
+	Instances []Instance
 	OldestAge time.Duration
+}
+
+// Instance is a stored run with the columns ingest does not set.
+type Instance struct {
+	dto.Instance
+	IsWhitelisted bool
+	SeasonId      uint16
 }
 
 // Removal is a ClickHouse row that no longer exists in Postgres. ClickHouse identifies a row by both fields.

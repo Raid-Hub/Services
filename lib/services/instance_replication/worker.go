@@ -2,7 +2,7 @@ package instance_replication
 
 import (
 	"context"
-	"raidhub/lib/monitoring/hermes_metrics"
+	"raidhub/lib/monitoring/iris_metrics"
 	"raidhub/lib/utils/logging"
 	"time"
 )
@@ -78,7 +78,7 @@ func (w Worker) CopyNext(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, w.failed("read_error", err)
 	}
-	hermes_metrics.InstanceOutboxOldestAge.Set(batch.OldestAge.Seconds())
+	iris_metrics.InstanceOutboxOldestAge.Set(batch.OldestAge.Seconds())
 	if len(batch.Changes) == 0 {
 		return 0, nil
 	}
@@ -90,13 +90,13 @@ func (w Worker) CopyNext(ctx context.Context) (int, error) {
 		return 0, w.failed("clear_error", err)
 	}
 
-	hermes_metrics.InstanceReplicationBatches.WithLabelValues("success").Inc()
-	hermes_metrics.InstanceReplicationRows.WithLabelValues("instance").Add(float64(len(batch.Instances)))
-	hermes_metrics.InstanceReplicationRows.WithLabelValues("removal").Add(float64(len(batch.Removals())))
+	iris_metrics.InstanceReplicationBatches.WithLabelValues("success").Inc()
+	iris_metrics.InstanceReplicationRows.WithLabelValues("instance").Add(float64(len(batch.Instances)))
+	iris_metrics.InstanceReplicationRows.WithLabelValues("removal").Add(float64(len(batch.Removals())))
 	return len(batch.Changes), nil
 }
 
 func (w Worker) failed(status string, err error) error {
-	hermes_metrics.InstanceReplicationBatches.WithLabelValues(status).Inc()
+	iris_metrics.InstanceReplicationBatches.WithLabelValues(status).Inc()
 	return err
 }

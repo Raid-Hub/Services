@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT=${RAIDHUB_ROOT:-/RaidHub}
 RELEASES="$ROOT/releases"
 BIN="$ROOT/bin"
-APPS=(atlas hermes zeus)
+APPS=(atlas hermes iris zeus)
 KEEP=5
 SETTLE_SECONDS=${SETTLE_SECONDS:-8}
 

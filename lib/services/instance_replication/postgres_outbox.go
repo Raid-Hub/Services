@@ -137,7 +137,7 @@ type characterKey struct {
 	characterId int64
 }
 
-func (r snapshotReader) instances(changes []Change) ([]*dto.Instance, error) {
+func (r snapshotReader) instances(changes []Change) ([]Instance, error) {
 	seen := make(map[int64]bool, len(changes))
 	var changed []int64
 	for _, c := range changes {
@@ -206,19 +206,26 @@ func (r snapshotReader) instances(changes []Change) ([]*dto.Instance, error) {
 		return nil, err
 	}
 
-	var instances []*dto.Instance
+	var instances []Instance
 	err = r.each("instances", func(rows *sql.Rows) error {
-		var inst dto.Instance
+		var inst Instance
+		var skulls pq.Int64Array
 		if err := rows.Scan(&inst.InstanceId, &inst.Hash, &inst.Completed, &inst.PlayerCount, &inst.Fresh, &inst.Flawless,
-			&inst.DateStarted, &inst.DateCompleted, &inst.MembershipType, &inst.DurationSeconds, &inst.Score); err != nil {
+			&inst.DateStarted, &inst.DateCompleted, &inst.MembershipType, &inst.DurationSeconds, &inst.Score,
+			&inst.IsWhitelisted, &inst.SeasonId, &skulls); err != nil {
 			return err
 		}
 		inst.Players = players[inst.InstanceId]
-		instances = append(instances, &inst)
+		inst.SkullHashes = make([]uint32, len(skulls))
+		for i, skull := range skulls {
+			inst.SkullHashes[i] = uint32(skull)
+		}
+		instances = append(instances, inst)
 		return nil
 	}, `
 		SELECT instance_id, hash, completed, player_count, fresh, flawless,
-			date_started, date_completed, platform_type, duration, score
+			date_started, date_completed, platform_type, duration, score,
+			COALESCE(is_whitelisted, false), season_id, skull_hashes
 		FROM core.instance
 		WHERE instance_id = ANY($1)`, ids)
 	return instances, err

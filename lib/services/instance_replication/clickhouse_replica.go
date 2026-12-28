@@ -16,8 +16,7 @@ func NewClickHouseReplica(conn driver.Conn) ClickHouseReplica {
 	return ClickHouseReplica{conn: conn}
 }
 
-// Write inserts the batch's instances and removals. instance_replica has the instance table's columns,
-// then version and is_deleted.
+// Write inserts the batch's instances and removals.
 func (r ClickHouseReplica) Write(ctx context.Context, batch Batch) error {
 	insert, err := r.conn.PrepareBatch(ctx, "INSERT INTO instance_replica")
 	if err != nil {
@@ -26,16 +25,16 @@ func (r ClickHouseReplica) Write(ctx context.Context, batch Batch) error {
 	defer insert.Abort()
 
 	for _, inst := range batch.Instances {
-		row := append(ClickHouseRow(inst), batch.Version, uint8(0))
-		if err := insert.Append(row...); err != nil {
+		if err := insert.Append(r.row(inst, batch.Version, 0)...); err != nil {
 			return fmt.Errorf("adding instance %d: %w", inst.InstanceId, err)
 		}
 	}
 	for _, removal := range batch.Removals() {
 		// ClickHouse needs every column; only the ID and completion date identify the row being removed.
-		removed := &dto.Instance{InstanceId: removal.InstanceId, DateStarted: removal.DateCompleted, DateCompleted: removal.DateCompleted}
-		row := append(ClickHouseRow(removed), batch.Version, uint8(1))
-		if err := insert.Append(row...); err != nil {
+		removed := Instance{Instance: dto.Instance{
+			InstanceId: removal.InstanceId, DateStarted: removal.DateCompleted, DateCompleted: removal.DateCompleted, SkullHashes: []uint32{},
+		}}
+		if err := insert.Append(r.row(removed, batch.Version, 1)...); err != nil {
 			return fmt.Errorf("adding removal of instance %d: %w", removal.InstanceId, err)
 		}
 	}
@@ -43,4 +42,9 @@ func (r ClickHouseReplica) Write(ctx context.Context, batch Batch) error {
 		return fmt.Errorf("sending %d changes: %w", len(batch.Changes), err)
 	}
 	return nil
+}
+
+// row returns the values in the column order of instance_replica: the instance table's columns, then its own.
+func (r ClickHouseReplica) row(inst Instance, version uint64, isDeleted uint8) []any {
+	return append(ClickHouseRow(&inst.Instance), boolToUInt8(inst.IsWhitelisted), inst.SeasonId, inst.SkullHashes, version, isDeleted)
 }

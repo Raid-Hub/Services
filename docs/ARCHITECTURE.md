@@ -11,7 +11,8 @@ RaidHub-Services/
 ├── apps/                        # Long-running application services
 │   ├── atlas/                   # Intelligent PGCR crawler with adaptive scaling
 │   ├── zeus/                    # Bungie API reverse proxy with IPv6 load balancing
-│   └── hermes/                  # Queue worker manager with self-scaling topics
+│   ├── hermes/                  # Queue worker manager with self-scaling topics
+│   └── iris/                    # Copies instance changes from Postgres to ClickHouse
 ├── lib/                         # Shared libraries and business logic
 │   ├── database/                # Database connection singletons
 │   │   ├── postgres/            # PostgreSQL connection management
@@ -69,7 +70,7 @@ RaidHub-Services/
 
 ### 1. Microservices with Clear Boundaries
 
-- **`apps/`** - Long-running application services (hermes, atlas, zeus)
+- **`apps/`** - Long-running application services (hermes, atlas, iris, zeus)
 - **`lib/messaging/queue-workers/`** - Topic-based asynchronous processing definitions
 - **`lib/`** - Shared business logic and infrastructure libraries
 - **`tools/`** - Maintenance utilities and scheduled tasks
@@ -166,7 +167,9 @@ These services run continuously and are started with `make up`:
 - `instance_store`: Primary PGCR data storage
 - `instance_cheat_check`: Post-storage cheat detection
 
-**Instance replication**: Hermes also runs one worker that copies changed instances from Postgres to the ClickHouse `instance_replica` table. It reads the IDs in `core.instance_outbox`, so any write that queues an ID there reaches ClickHouse, whichever program made it. A Postgres advisory lock keeps it to one worker across processes.
+#### Iris - ClickHouse Copy
+
+**Purpose**: Copies changed instances from Postgres to the ClickHouse `instance_replica` table. Iris reads the IDs in `core.instance_outbox`, so any write that queues an ID there reaches ClickHouse, whichever program made it. A Postgres advisory lock keeps it to one running copy.
 
 ### Scheduled Services (Cron Jobs)
 
@@ -606,6 +609,7 @@ See `example.env` for all configuration options.
 - **Atlas**: PGCR crawler
 - **Zeus**: API proxy
 - **Hermes**: Queue manager
+- **Iris**: ClickHouse copy
 
 #### Scheduled Tasks (Cron)
 
