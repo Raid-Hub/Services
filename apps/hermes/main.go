@@ -14,6 +14,7 @@ import (
 	qw "raidhub/lib/messaging/queue-workers"
 	"raidhub/lib/messaging/rabbit"
 	"raidhub/lib/monitoring"
+	"raidhub/lib/services/instance_replication"
 	"raidhub/lib/utils/logging"
 	"sync"
 	"syscall"
@@ -89,8 +90,16 @@ func main() {
 	}
 
 	var topicManagers []*TopicManager
+	var replicator sync.WaitGroup
 
 	if *topicType == "" {
+		replicator.Go(func() {
+			instance_replication.NewWorker(
+				instance_replication.NewPostgresOutbox(postgres.DB),
+				instance_replication.NewClickHouseReplica(clickhouse.DB),
+			).Run(ctx)
+		})
+
 		// Start all topics
 		HermesLogger.Info("STARTING_ALL_TOPICS", map[string]any{})
 		for _, t := range topics {
@@ -178,6 +187,7 @@ shutdown:
 	for _, tm := range topicManagers {
 		tm.WaitForWorkersToFinish()
 	}
+	replicator.Wait()
 
 	HermesLogger.Info("SHUTDOWN_COMPLETE", map[string]any{})
 }

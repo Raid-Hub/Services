@@ -166,6 +166,8 @@ These services run continuously and are started with `make up`:
 - `instance_store`: Primary PGCR data storage
 - `instance_cheat_check`: Post-storage cheat detection
 
+**Instance replication**: Hermes also runs one worker that copies changed instances from Postgres to the ClickHouse `instance_replica` table. It reads the IDs in `core.instance_outbox`, so any write that queues an ID there reaches ClickHouse, whichever program made it. A Postgres advisory lock keeps it to one worker across processes.
+
 ### Scheduled Services (Cron Jobs)
 
 These tools run on a schedule via system crontab:
@@ -479,6 +481,11 @@ Services in `lib/services/` are organized by business domain with clear boundari
 - **Store()**: Structured instance data storage
 - **StoreToClickHouse()**: Analytics database storage
 - **Side Effect Management**: Triggers downstream queue processing
+
+#### `instance_replication/` - ClickHouse Copy
+
+- **Worker**: Polls the outbox, writes whole instances and removals to ClickHouse, then clears what it copied
+- **Delivery**: At least once. A repeated batch is harmless because the highest version of an instance wins
 
 #### `cheat_detection/` - Anti-Cheat System
 
