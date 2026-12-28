@@ -25,3 +25,11 @@ func TestTeamSize(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewingAnAccountLeavesItOutBeforeItIsApproved(t *testing.T) {
+	players := []Participant{{human, true, 900}, {other, true, 900}, {bot, false, 19}}
+
+	if got := NewRoster(nil).With(bot).TeamSize(players); got != 2 {
+		t.Fatalf("TeamSize = %d, want 2", got)
+	}
+}
