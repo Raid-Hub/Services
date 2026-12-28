@@ -14,7 +14,7 @@ var (
 	one  = noon.Add(time.Hour)
 )
 
-// Naming a live row as removed would hide a real run; missing a stale one would count a run twice.
+// Naming a live row as removed would hide a real run; missing an old one would count a run twice.
 func TestRemovals(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -22,13 +22,13 @@ func TestRemovals(t *testing.T) {
 		instances []Instance
 		want      []Removal
 	}{
-		{"an edit that keeps the date removes nothing", []Change{{InstanceId: 7, StaleDateCompleted: &noon}},
+		{"an edit that keeps the date removes nothing", []Change{{InstanceId: 7, OldDateCompleted: &noon}},
 			[]Instance{{Instance: dto.Instance{InstanceId: 7, DateCompleted: noon.In(time.FixedZone("", 3600))}}}, nil},
-		{"a moved date removes only the old row", []Change{{InstanceId: 7, StaleDateCompleted: &noon}, {InstanceId: 7, StaleDateCompleted: &one}},
+		{"a moved date removes only the old row", []Change{{InstanceId: 7, OldDateCompleted: &noon}, {InstanceId: 7, OldDateCompleted: &one}},
 			[]Instance{{Instance: dto.Instance{InstanceId: 7, DateCompleted: one}}}, []Removal{{7, noon}}},
-		{"a deleted run is removed", []Change{{InstanceId: 7}, {InstanceId: 7, StaleDateCompleted: &noon}},
+		{"a deleted run is removed", []Change{{InstanceId: 7}, {InstanceId: 7, OldDateCompleted: &noon}},
 			nil, []Removal{{7, noon}}},
-		{"another run at the same time does not protect a deleted one", []Change{{InstanceId: 7, StaleDateCompleted: &noon}},
+		{"another run at the same time does not protect a deleted one", []Change{{InstanceId: 7, OldDateCompleted: &noon}},
 			[]Instance{{Instance: dto.Instance{InstanceId: 8, DateCompleted: noon}}}, []Removal{{7, noon}}},
 	}
 	for _, c := range cases {

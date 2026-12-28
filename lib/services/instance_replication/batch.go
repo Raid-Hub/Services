@@ -10,8 +10,9 @@ import (
 type Change struct {
 	Seq        int64
 	InstanceId int64
-	// StaleDateCompleted is the completion date before the write, set when the instance row was updated or deleted.
-	StaleDateCompleted *time.Time
+	// OldDateCompleted is the run's date before it was updated or deleted, nil for other changes. ClickHouse identifies
+	// a run by date and ID, so the old date is needed to remove the row the run had before.
+	OldDateCompleted *time.Time
 }
 
 // Batch is a set of changes with the current state of their instances, all read from one snapshot.
@@ -47,15 +48,15 @@ func (b Batch) Removals() []Removal {
 
 	var removals []Removal
 	for _, c := range b.Changes {
-		if c.StaleDateCompleted == nil {
+		if c.OldDateCompleted == nil {
 			continue
 		}
-		k := key{c.InstanceId, c.StaleDateCompleted.Unix()}
+		k := key{c.InstanceId, c.OldDateCompleted.Unix()}
 		if skip[k] {
 			continue
 		}
 		skip[k] = true
-		removals = append(removals, Removal{InstanceId: c.InstanceId, DateCompleted: *c.StaleDateCompleted})
+		removals = append(removals, Removal{InstanceId: c.InstanceId, DateCompleted: *c.OldDateCompleted})
 	}
 	return removals
 }

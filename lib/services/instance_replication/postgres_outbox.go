@@ -117,14 +117,14 @@ func (r snapshotReader) changes(limit int) (Batch, error) {
 	err := r.each("outbox changes", func(rows *sql.Rows) error {
 		var c Change
 		var age float64
-		if err := rows.Scan(&c.Seq, &c.InstanceId, &c.StaleDateCompleted, &age); err != nil {
+		if err := rows.Scan(&c.Seq, &c.InstanceId, &c.OldDateCompleted, &age); err != nil {
 			return err
 		}
 		batch.Changes = append(batch.Changes, c)
 		batch.OldestAge = max(batch.OldestAge, time.Duration(age*float64(time.Second)))
 		return nil
 	}, `
-		SELECT seq, instance_id, stale_date_completed, EXTRACT(EPOCH FROM NOW() - queued_at)
+		SELECT seq, instance_id, old_date_completed, EXTRACT(EPOCH FROM NOW() - queued_at)
 		FROM core.instance_outbox
 		ORDER BY seq LIMIT $1`, limit)
 	return batch, err
