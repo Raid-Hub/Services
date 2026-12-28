@@ -1,8 +1,8 @@
-// Package bots knows which utility accounts are left out of a run's team size.
-package bots
+// Package taxis knows which utility accounts are left out of a run's team size.
+package taxis
 
-// A bot present this long or longer may be standing in as a body for a mechanic, so it counts.
-const shuttleCutoffSeconds = 60
+// A taxi present this long or longer may be standing in as a body for a mechanic, so it counts.
+const taxiCutoffSeconds = 60
 
 type Participant struct {
 	MembershipId      int64
@@ -11,10 +11,10 @@ type Participant struct {
 }
 
 func (p Participant) leftEarly() bool {
-	return !p.Finished && p.TimePlayedSeconds < shuttleCutoffSeconds
+	return !p.Finished && p.TimePlayedSeconds < taxiCutoffSeconds
 }
 
-// Roster is the set of approved bot accounts.
+// Roster is the set of approved taxi accounts.
 type Roster struct {
 	approved map[int64]bool
 }
@@ -27,7 +27,7 @@ func NewRoster(membershipIds []int64) Roster {
 	return Roster{approved: approved}
 }
 
-// TeamSize counts the players, leaving out approved bots that did not finish and left early.
+// TeamSize counts the players, leaving out approved taxis that did not finish and left early.
 func (r Roster) TeamSize(players []Participant) int {
 	size := 0
 	for _, p := range players {
