@@ -71,7 +71,7 @@ func (o *PostgresOutbox) Next(ctx context.Context, limit int) (Batch, error) {
 	if err := tx.QueryRowContext(ctx, `SELECT nextval('clickhouse_sync.instance_replica_version')`).Scan(&batch.Version); err != nil {
 		return Batch{}, fmt.Errorf("taking a replica version: %w", err)
 	}
-	batch.Instances, err = reader.instances(batch.Changes)
+	batch.Instances, err = reader.instances(batch.instanceIds())
 	if err != nil {
 		return Batch{}, err
 	}
@@ -137,16 +137,8 @@ type characterKey struct {
 	characterId int64
 }
 
-func (r snapshotReader) instances(changes []Change) ([]Instance, error) {
-	seen := make(map[int64]bool, len(changes))
-	var changed []int64
-	for _, c := range changes {
-		if !seen[c.InstanceId] {
-			seen[c.InstanceId] = true
-			changed = append(changed, c.InstanceId)
-		}
-	}
-	ids := pq.Array(changed)
+func (r snapshotReader) instances(instanceIds []int64) ([]Instance, error) {
+	ids := pq.Array(instanceIds)
 
 	weapons := map[characterKey][]dto.InstanceCharacterWeapon{}
 	err := r.each("instance weapons", func(rows *sql.Rows) error {

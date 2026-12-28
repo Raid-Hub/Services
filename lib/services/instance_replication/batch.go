@@ -37,6 +37,18 @@ type Removal struct {
 	DateCompleted time.Time
 }
 
+func (b Batch) instanceIds() []int64 {
+	seen := make(map[int64]bool, len(b.Changes))
+	var ids []int64
+	for _, c := range b.Changes {
+		if !seen[c.InstanceId] {
+			seen[c.InstanceId] = true
+			ids = append(ids, c.InstanceId)
+		}
+	}
+	return ids
+}
+
 // Removals lists the rows left behind by instances that were deleted or whose completion date moved.
 // It never names the row an instance has now, because that removal would hide the live copy.
 func (b Batch) Removals() []Removal {
