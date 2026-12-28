@@ -1,4 +1,4 @@
-package bots
+package taxis
 
 import "testing"
 

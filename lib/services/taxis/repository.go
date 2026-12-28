@@ -1,4 +1,4 @@
-package bots
+package taxis
 
 import (
 	"database/sql"
@@ -11,7 +11,7 @@ type Querier interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 }
 
-// LoadRoster returns the approved bots among the players who left early, without a query when nobody did.
+// LoadRoster returns the approved taxis among the players who left early, without a query when nobody did.
 func LoadRoster(db Querier, players []Participant) (Roster, error) {
 	var suspects []int64
 	for _, p := range players {
@@ -25,7 +25,7 @@ func LoadRoster(db Querier, players []Participant) (Roster, error) {
 
 	rows, err := db.Query(`SELECT membership_id FROM core.bot_account WHERE status = 'approved' AND membership_id = ANY($1)`, pq.Array(suspects))
 	if err != nil {
-		return Roster{}, fmt.Errorf("loading bot accounts: %w", err)
+		return Roster{}, fmt.Errorf("loading taxi accounts: %w", err)
 	}
 	defer rows.Close()
 
@@ -33,7 +33,7 @@ func LoadRoster(db Querier, players []Participant) (Roster, error) {
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
-			return Roster{}, fmt.Errorf("reading bot account: %w", err)
+			return Roster{}, fmt.Errorf("reading taxi account: %w", err)
 		}
 		approved = append(approved, id)
 	}

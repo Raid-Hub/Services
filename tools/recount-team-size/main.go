@@ -5,7 +5,7 @@ import (
 	"flag"
 
 	"raidhub/lib/database/postgres"
-	"raidhub/lib/services/bots"
+	"raidhub/lib/services/taxis"
 	"raidhub/lib/utils/logging"
 )
 
@@ -22,22 +22,22 @@ func main() {
 
 	postgres.Wait()
 	ctx := context.Background()
-	recounter := bots.NewRecounter(postgres.DB)
+	recounter := taxis.NewRecounter(postgres.DB)
 
 	accounts := []int64{*account}
 	if *account == 0 {
 		var err error
 		if accounts, err = recounter.Pending(ctx); err != nil {
-			logger.Fatal("BOT_RECOUNT_PENDING_FAILED", err, map[string]any{})
+			logger.Fatal("TAXI_RECOUNT_PENDING_FAILED", err, map[string]any{})
 		}
 	}
 
 	for _, id := range accounts {
 		result, err := recounter.Recount(ctx, id, *apply)
 		if err != nil {
-			logger.Fatal("BOT_RECOUNT_FAILED", err, map[string]any{logging.MEMBERSHIP_ID: id})
+			logger.Fatal("TAXI_RECOUNT_FAILED", err, map[string]any{logging.MEMBERSHIP_ID: id})
 		}
-		logger.Info("BOT_RECOUNT_DONE", map[string]any{
+		logger.Info("TAXI_RECOUNT_DONE", map[string]any{
 			logging.MEMBERSHIP_ID: id,
 			"scanned":             result.Scanned,
 			"changed":             result.Changed,

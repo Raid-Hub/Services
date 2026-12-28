@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"raidhub/lib/dto"
 	"raidhub/lib/messaging/messages"
-	"raidhub/lib/services/bots"
 	"raidhub/lib/services/player"
 	"raidhub/lib/services/stats"
+	"raidhub/lib/services/taxis"
 	"sync"
 
 	"github.com/lib/pq"
@@ -29,11 +29,11 @@ func Store(tx *sql.Tx, inst *dto.Instance) (*StoreSideEffects, bool, error) {
 		return nil, false, err
 	}
 
-	participants := make([]bots.Participant, len(inst.Players))
+	participants := make([]taxis.Participant, len(inst.Players))
 	for i, p := range inst.Players {
-		participants[i] = bots.Participant{MembershipId: p.Player.MembershipId, Finished: p.Finished, TimePlayedSeconds: p.TimePlayedSeconds}
+		participants[i] = taxis.Participant{MembershipId: p.Player.MembershipId, Finished: p.Finished, TimePlayedSeconds: p.TimePlayedSeconds}
 	}
-	roster, err := bots.LoadRoster(tx, participants)
+	roster, err := taxis.LoadRoster(tx, participants)
 	if err != nil {
 		return nil, false, err
 	}

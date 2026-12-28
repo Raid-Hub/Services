@@ -1,4 +1,4 @@
-package bots
+package taxis
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activ
 		return nil, err
 	}
 
-	rows, err := f.activity.Query(ctx, recentActivityQuery, shuttleCutoffSeconds, since, uint64(minRuns))
+	rows, err := f.activity.Query(ctx, recentActivityQuery, taxiCutoffSeconds, since, uint64(minRuns))
 	if err != nil {
 		return nil, fmt.Errorf("reading recent activity: %w", err)
 	}

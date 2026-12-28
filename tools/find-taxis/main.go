@@ -7,7 +7,7 @@ import (
 
 	"raidhub/lib/database/clickhouse"
 	"raidhub/lib/database/postgres"
-	"raidhub/lib/services/bots"
+	"raidhub/lib/services/taxis"
 	"raidhub/lib/utils/logging"
 )
 
@@ -26,7 +26,7 @@ func main() {
 	postgres.Wait()
 	clickhouse.Wait()
 	ctx := context.Background()
-	finder := bots.NewFinder(postgres.DB, clickhouse.DB)
+	finder := taxis.NewFinder(postgres.DB, clickhouse.DB)
 
 	found, err := finder.Find(ctx, time.Now().AddDate(0, 0, -*days), *minRuns)
 	if err != nil {
