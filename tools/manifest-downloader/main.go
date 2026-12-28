@@ -270,7 +270,9 @@ func saveWeaponDefinitions(ctx context.Context, wg *sync.WaitGroup, definitions 
 			json_extract(json, '$.equippingBlock.ammoType'), 
 			json_extract(json, '$.equippingBlock.equipmentSlotTypeHash'), 
 			json_extract(json, '$.itemSubType'),
-			json_extract(json, '$.inventory.tierTypeName')
+			json_extract(json, '$.inventory.tierTypeName'),
+			COALESCE(json_extract(json, '$.isHolofoil'), 0),
+			COALESCE(json_extract(json, '$.traitIds'), '[]')
 		FROM DestinyInventoryItemDefinition 
 		WHERE json_extract(json, '$.itemType') = 3`)
 	if err != nil {
@@ -288,8 +290,8 @@ func saveWeaponDefinitions(ctx context.Context, wg *sync.WaitGroup, definitions 
 	defer tx.Rollback()
 
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO weapon_definition 
-		(hash, name, icon_path, element, ammo_type, slot, weapon_type, rarity) 
-		VALUES ($1::bigint, $2, $3, get_element($4), get_ammo_type($5), get_slot($6), get_weapon_type($7), $8)`)
+		(hash, name, icon_path, element, ammo_type, slot, weapon_type, rarity, canonical_hash) 
+		VALUES ($1::bigint, $2, $3, get_element($4), get_ammo_type($5), get_slot($6), get_weapon_type($7), $8, $9::bigint)`)
 	if err != nil {
 		logger.Warn("ERROR_PREPARING_STATEMENT", err, map[string]any{})
 		return
@@ -305,27 +307,39 @@ func saveWeaponDefinitions(ctx context.Context, wg *sync.WaitGroup, definitions 
 	}
 	logger.Debug("TRUNCATED_WEAPONS_TABLE", map[string]any{})
 
-	// Iterate over the rows and process the data
-	count := 0
+	// A weapon's canonical hash depends on its variants, so read them all before inserting
+	type weaponRow struct {
+		weaponVariant
+		icon     string
+		ammoType uint8
+		rarity   string
+	}
+	var weapons []weaponRow
+	var variants []weaponVariant
 	for rows.Next() {
-		var hash uint32
-		var name string
-		var icon string
-		var element uint8
-		var ammoType uint8
-		var slot uint32
-		var weaponType string
-		var rarity string
-		if err := rows.Scan(&hash, &name, &icon, &element, &ammoType, &slot, &weaponType, &rarity); err != nil {
+		var row weaponRow
+		var traitIds string
+		if err := rows.Scan(&row.Hash, &row.Name, &row.icon, &row.Element, &row.ammoType, &row.Slot, &row.WeaponType, &row.rarity, &row.Holofoil, &traitIds); err != nil {
 			logger.Warn("ERROR_SCANNING_WEAPON_ROW", err, map[string]any{})
 		}
+		release, err := releaseNumber(traitIds)
+		if err != nil {
+			logger.Warn("ERROR_PARSING_WEAPON_TRAITS", err, map[string]any{logging.HASH: row.Hash})
+		}
+		row.Release = release
+		weapons = append(weapons, row)
+		variants = append(variants, row.weaponVariant)
+	}
 
-		_, err := stmt.ExecContext(ctx, hash, name, icon, element, ammoType, slot, weaponType, rarity)
+	canonical := canonicalWeaponHashes(variants)
+	count := 0
+	for _, w := range weapons {
+		_, err := stmt.ExecContext(ctx, w.Hash, w.Name, w.icon, w.Element, w.ammoType, w.Slot, w.WeaponType, w.rarity, canonical[w.Hash])
 		if err != nil {
 			logger.Warn("ERROR_INSERTING_WEAPON", err, map[string]any{})
 		}
 
-		logger.Debug("INSERTED_WEAPON", map[string]any{logging.HASH: hash, logging.NAME: name})
+		logger.Debug("INSERTED_WEAPON", map[string]any{logging.HASH: w.Hash, logging.NAME: w.Name})
 		count++
 	}
 
