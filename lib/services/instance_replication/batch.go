@@ -15,7 +15,7 @@ type Change struct {
 	OldDateCompleted *time.Time
 }
 
-// Batch is a set of changes with the current state of their instances, all read from one snapshot.
+// Batch is a set of changes with the state of their instances after all of those changes.
 type Batch struct {
 	// Version orders copies of the same instance in ClickHouse: the highest wins.
 	Version   uint64
@@ -35,6 +35,18 @@ type Instance struct {
 type Removal struct {
 	InstanceId    int64
 	DateCompleted time.Time
+}
+
+func (b Batch) instanceIds() []int64 {
+	seen := make(map[int64]bool, len(b.Changes))
+	var ids []int64
+	for _, c := range b.Changes {
+		if !seen[c.InstanceId] {
+			seen[c.InstanceId] = true
+			ids = append(ids, c.InstanceId)
+		}
+	}
+	return ids
 }
 
 // Removals lists the rows left behind by instances that were deleted or whose completion date moved.
