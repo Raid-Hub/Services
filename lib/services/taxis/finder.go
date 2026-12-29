@@ -28,13 +28,12 @@ func (a Activity) LooksLikeTaxi(minRuns int) bool {
 	return a.Runs >= minRuns && a.Completions*100 <= a.Runs && a.DropIns*2 > a.Runs
 }
 
-// Completed and drop-in runs are counted per distinct run because ClickHouse can hold a run twice.
 const recentActivityQuery = `
 	SELECT pid,
-		uniqExact(instance_id) AS runs,
-		uniqExactIf(instance_id, player_completed = 1),
-		uniqExactIf(instance_id, player_completed = 0 AND seconds_played < ? AND length(players.membership_id) > 1)
-	FROM instance
+		count() AS runs,
+		countIf(player_completed = 1),
+		countIf(player_completed = 0 AND seconds_played < ? AND length(players.membership_id) > 1)
+	FROM instance_live
 	ARRAY JOIN players.membership_id AS pid,
 		players.completed AS player_completed,
 		players.time_played_seconds AS seconds_played
