@@ -10,19 +10,36 @@ Each tool can be run directly:
 ./bin/<tool-name> [arguments]
 ```
 
-### Available Tools
+### Scheduled Tools
 
-- `process-missed-pgcrs` - Processes missed PGCRs (runs every 15 minutes via cron)
-- `manifest-downloader` - Downloads Destiny 2 manifest (runs multiple times daily via cron)
-- `leaderboard-clan-crawl` - Crawls clans for top leaderboard players (runs weekly via cron)
-- `cheat-detection` - Cheat detection and account maintenance (runs 4 times daily via cron)
-- `refresh-view` - Refreshes materialized views (runs daily via cron)
-- `activity-history-update` - Updates activity history for players who haven't been crawled recently
-- `fix-sherpa-clears` - Rebuilds sherpa and first clear columns to fix race conditions
-- `flag-restricted-pgcrs` - Flags PGCRs as restricted based on various criteria
-- `check-clickhouse` - Compares runs in Postgres with their ClickHouse copies and, with `-apply`, queues the ones that differ for iris
+These tools are scheduled via the crontab in the sibling `infra` repository:
+
+- `cheat-detection` - Runs cheat detection and account maintenance
+- `leaderboard-clan-crawl` - Crawls clans for top leaderboard players
+- `manifest-downloader` - Downloads the Destiny 2 manifest
+- `process-missed-pgcrs` - Processes missed PGCRs
+- `refresh-view` - Refreshes materialized views
+
+### Other Tools
+
+These tools are available to run manually and are not listed as scheduled jobs:
+
+- `activity-history-scan` - Scans player activity history
+- `check-clickhouse` - Compares Postgres runs with their ClickHouse copies and can queue differences for Iris
+- `clear-flags` - Clears player flags
+- `clear-player` - Clears a player's data
+- `enqueue-cheat-check` - Queues instance IDs for cheat checks
+- `find-taxis` - Finds taxi runs
+- `fix-malformed-pgcrs` - Fixes malformed PGCR data
+- `fix-sherpa-clears` - Rebuilds sherpa and first-clear data
+- `flag-restricted-pgcrs` - Flags restricted PGCRs
+- `log-raw-pgcr` - Logs a raw PGCR
 - `process-single-pgcr` - Processes a single PGCR by instance ID
-- `update-skull-hashes` - Updates skull hashes in the database
+- `recount-team-size` - Recounts team sizes
+- `replay-subscription-instance` - Replays an instance through the subscriptions pipeline
+- `reset-cheat-levels` - Resets cheat levels
+- `seed` - Seeds database data
+- `subscription-onboard` - Onboards clan or player subscription rules
 
 ## Building
 
@@ -42,19 +59,10 @@ go build -o ./bin/<tool-name> ./tools/<tool-name>
 
 ## Running
 
-Run any tool directly:
+Run a built tool directly:
 
 ```bash
-./bin/process-missed-pgcrs [--gap] [--force] [--workers=<number>] [--retries=<number>]
-./bin/manifest-downloader [--out=<dir>] [--force] [--disk]
-./bin/leaderboard-clan-crawl [--top=<number>] [--reqs=<number>]
-./bin/cheat-detection
-./bin/refresh-view <view_name>
-./bin/activity-history-update
-./bin/fix-sherpa-clears
-./bin/flag-restricted-pgcrs
-./bin/process-single-pgcr <instance_id>
-./bin/update-skull-hashes
+./bin/<tool-name> [arguments]
 ```
 
 ## Structure
