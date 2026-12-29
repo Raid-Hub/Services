@@ -141,14 +141,14 @@ func (s BotSignal) Evaluates(flag PlayerInstanceFlagStats, now time.Time) bool {
 const botCandidatesQuery = `
 	WITH busy AS (
 		SELECT pid AS m
-		FROM instance
+		FROM instance_live
 		ARRAY JOIN players.membership_id AS pid, players.completed AS player_completed
 		WHERE completed = 1 AND player_completed = 1 AND date_completed >= ? AND date_completed <= now()
 		GROUP BY m
 		HAVING count() >= ?
 	), runs AS (
 		SELECT pid AS m, date_started, date_completed, duration
-		FROM instance
+		FROM instance_live
 		ARRAY JOIN players.membership_id AS pid, players.completed AS player_completed
 		WHERE completed = 1 AND player_completed = 1 AND date_completed >= ? AND date_completed <= now()
 			AND pid IN (SELECT m FROM busy)
