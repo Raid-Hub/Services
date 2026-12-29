@@ -31,6 +31,15 @@ var QueueMessagesProcessed = prometheus.NewCounterVec(
 	[]string{QUEUE_NAME_DIMENSION, "status"}, // status: "success", "error", "deduped", "dropped_max_retries"
 )
 
+var QueueMessageRetryCount = prometheus.NewHistogramVec(
+	prometheus.HistogramOpts{
+		Name:    "queue_message_retry_count",
+		Help:    "Retry count on failed message deliveries",
+		Buckets: []float64{0, 1, 5, 10, 24, 48},
+	},
+	[]string{QUEUE_NAME_DIMENSION},
+)
+
 var QueueMessageProcessingDuration = prometheus.NewHistogramVec(
 	prometheus.HistogramOpts{
 		Name:    "queue_message_processing_duration_seconds",
@@ -59,6 +68,7 @@ func Register() {
 	prometheus.MustRegister(QueueWorkerCount)
 	prometheus.MustRegister(QueueDepth)
 	prometheus.MustRegister(QueueMessagesProcessed)
+	prometheus.MustRegister(QueueMessageRetryCount)
 	prometheus.MustRegister(QueueMessageProcessingDuration)
 	prometheus.MustRegister(QueueScalingDecisions)
 	prometheus.MustRegister(FloodgatesRecent)

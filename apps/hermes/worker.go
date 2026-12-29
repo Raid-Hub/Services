@@ -98,6 +98,7 @@ func (w *Worker) handleMessage(msg amqp.Delivery) {
 	err := w.ProcessMessage(msg)
 	if err != nil {
 		retryCount := w.getRetryCount(msg)
+		hermes_metrics.QueueMessageRetryCount.WithLabelValues(w.QueueName).Observe(float64(retryCount))
 
 		if w.shouldDeadLetter(msg, retryCount) {
 			w.releaseChain(dedupeKey, chainID)
