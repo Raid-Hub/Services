@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -41,8 +42,30 @@ const recentActivityQuery = `
 	GROUP BY pid
 	HAVING runs >= ?`
 
-// Finder proposes accounts for the registry. It reads activity from ClickHouse and only ever adds
-// candidates.
+// registry maps each listed account to its status.
+type registry map[int64]string
+
+// compare returns the matches not yet listed, and the candidates that no longer match. Approved and
+// rejected accounts are in neither.
+func (r registry) compare(matches []Activity) (proposed []Activity, stale []int64) {
+	matched := map[int64]bool{}
+	for _, a := range matches {
+		matched[a.MembershipId] = true
+		if _, listed := r[a.MembershipId]; !listed {
+			proposed = append(proposed, a)
+		}
+	}
+	for id, status := range r {
+		if status == "candidate" && !matched[id] {
+			stale = append(stale, id)
+		}
+	}
+	slices.Sort(stale)
+	return proposed, stale
+}
+
+// Finder keeps the registry's candidates current from activity in ClickHouse. It never touches an
+// account that has been approved or rejected.
 type Finder struct {
 	db       *sql.DB
 	activity driver.Conn
@@ -52,16 +75,17 @@ func NewFinder(db *sql.DB, activity driver.Conn) Finder {
 	return Finder{db: db, activity: activity}
 }
 
-// Find returns the unregistered accounts that look like taxis in runs completed since the given time.
-func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activity, error) {
+// Find looks at runs completed since the given time. It returns the unlisted accounts that look like
+// taxis, and the candidates that no longer do.
+func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activity, []int64, error) {
 	registered, err := f.registered(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	rows, err := f.activity.Query(ctx, recentActivityQuery, dropInSeconds, since, uint64(minRuns))
 	if err != nil {
-		return nil, fmt.Errorf("reading recent activity: %w", err)
+		return nil, nil, fmt.Errorf("reading recent activity: %w", err)
 	}
 	defer rows.Close()
 
@@ -70,7 +94,7 @@ func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activ
 		var membershipId int64
 		var runs, completions, dropIns uint64
 		if err := rows.Scan(&membershipId, &runs, &completions, &dropIns); err != nil {
-			return nil, fmt.Errorf("reading account activity: %w", err)
+			return nil, nil, fmt.Errorf("reading account activity: %w", err)
 		}
 		a := Activity{
 			MembershipId: membershipId,
@@ -78,30 +102,32 @@ func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activ
 			Completions:  int(completions),
 			DropIns:      int(dropIns),
 		}
-		if !registered[membershipId] && a.LooksLikeTaxi(minRuns) {
+		if a.LooksLikeTaxi(minRuns) {
 			found = append(found, a)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading recent activity: %w", err)
+		return nil, nil, fmt.Errorf("reading recent activity: %w", err)
 	}
-	return found, nil
+	proposed, stale := registered.compare(found)
+	return proposed, stale, nil
 }
 
-func (f Finder) registered(ctx context.Context) (map[int64]bool, error) {
-	rows, err := f.db.QueryContext(ctx, `SELECT membership_id FROM core.bot_account`)
+func (f Finder) registered(ctx context.Context) (registry, error) {
+	rows, err := f.db.QueryContext(ctx, `SELECT membership_id, status FROM core.bot_account`)
 	if err != nil {
 		return nil, fmt.Errorf("reading registered accounts: %w", err)
 	}
 	defer rows.Close()
 
-	registered := map[int64]bool{}
+	registered := registry{}
 	for rows.Next() {
 		var membershipId int64
-		if err := rows.Scan(&membershipId); err != nil {
+		var status string
+		if err := rows.Scan(&membershipId, &status); err != nil {
 			return nil, fmt.Errorf("reading a registered account: %w", err)
 		}
-		registered[membershipId] = true
+		registered[membershipId] = status
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading registered accounts: %w", err)
@@ -120,6 +146,16 @@ func (f Finder) Propose(ctx context.Context, a Activity) error {
 		VALUES ($1, 'candidate', $2)
 		ON CONFLICT (membership_id) DO NOTHING`, a.MembershipId, evidence); err != nil {
 		return fmt.Errorf("proposing account %d: %w", a.MembershipId, err)
+	}
+	return nil
+}
+
+// Withdraw removes the account if it is still only a candidate.
+func (f Finder) Withdraw(ctx context.Context, membershipId int64) error {
+	if _, err := f.db.ExecContext(ctx, `
+		DELETE FROM core.bot_account
+		WHERE membership_id = $1 AND status = 'candidate'`, membershipId); err != nil {
+		return fmt.Errorf("withdrawing account %d: %w", membershipId, err)
 	}
 	return nil
 }

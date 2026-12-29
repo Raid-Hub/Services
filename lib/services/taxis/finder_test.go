@@ -1,6 +1,9 @@
 package taxis
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestLooksLikeTaxi(t *testing.T) {
 	cases := []struct {
@@ -19,5 +22,18 @@ func TestLooksLikeTaxi(t *testing.T) {
 				t.Fatalf("LooksLikeTaxi = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestCompareRemovesOnlyUndecidedAccounts(t *testing.T) {
+	listed := registry{1: "candidate", 2: "candidate", 3: "approved", 4: "rejected"}
+
+	proposed, stale := listed.compare([]Activity{{MembershipId: 1}, {MembershipId: 5}})
+
+	if len(proposed) != 1 || proposed[0].MembershipId != 5 {
+		t.Fatalf("proposed = %v, want only account 5", proposed)
+	}
+	if !slices.Equal(stale, []int64{2}) {
+		t.Fatalf("stale = %v, want only account 2", stale)
 	}
 }
