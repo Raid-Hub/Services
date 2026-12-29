@@ -18,12 +18,13 @@ const (
 
 // Checker compares the runs in Postgres with their ClickHouse copies.
 type Checker struct {
-	db   *sql.DB
-	conn driver.Conn
+	db     *sql.DB
+	reader InstanceReader
+	conn   driver.Conn
 }
 
 func NewChecker(db *sql.DB, conn driver.Conn) Checker {
-	return Checker{db: db, conn: conn}
+	return Checker{db: db, reader: NewInstanceReader(db), conn: conn}
 }
 
 type CheckOptions struct {
@@ -111,12 +112,7 @@ func (c Checker) idsAfter(ctx context.Context, after, through int64) ([]int64, e
 
 // compare checks the given runs, and looks for ClickHouse rows Postgres does not have between after and the last of them.
 func (c Checker) compare(ctx context.Context, after int64, ids []int64) (Differences, error) {
-	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return Differences{}, fmt.Errorf("starting check read: %w", err)
-	}
-	defer tx.Rollback()
-	instances, err := snapshotReader{ctx: ctx, tx: tx}.instances(ids)
+	instances, err := c.reader.Read(ctx, ids)
 	if err != nil {
 		return Differences{}, err
 	}

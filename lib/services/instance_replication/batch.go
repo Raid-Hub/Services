@@ -15,7 +15,7 @@ type Change struct {
 	OldDateCompleted *time.Time
 }
 
-// Batch is a set of changes with the current state of their instances, all read from one snapshot.
+// Batch is a set of changes with the state of their instances after all of those changes.
 type Batch struct {
 	// Version orders copies of the same instance in ClickHouse: the highest wins.
 	Version   uint64

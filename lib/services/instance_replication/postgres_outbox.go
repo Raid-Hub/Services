@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
-	"raidhub/lib/dto"
 	"time"
 
 	"github.com/lib/pq"
@@ -14,15 +13,16 @@ import (
 // Advisory locks share one number space per database, so this must stay unique among the callers of pg_advisory_lock.
 const outboxLockId = 1760001
 
-// PostgresOutbox reads clickhouse_sync.instance_outbox. The lock belongs to one connection, so every statement runs on it:
+// PostgresOutbox reads clickhouse_sync.instance_outbox. The lock belongs to one connection, so every outbox statement runs on it:
 // losing the connection loses the lock and fails the batch together.
 type PostgresOutbox struct {
-	db   *sql.DB
-	conn *sql.Conn
+	db     *sql.DB
+	reader InstanceReader
+	conn   *sql.Conn
 }
 
 func NewPostgresOutbox(db *sql.DB) *PostgresOutbox {
-	return &PostgresOutbox{db: db}
+	return &PostgresOutbox{db: db, reader: NewInstanceReader(db)}
 }
 
 // Acquire takes the outbox lock, or reports false when another process has it.
@@ -55,25 +55,48 @@ func (o *PostgresOutbox) Release() {
 	o.conn = nil
 }
 
-// Next reads the oldest changes and the current rows of their instances from one snapshot.
+// Next reads queued changes, then the current rows of their instances. Reading the rows afterwards means they include
+// every change in the batch. Most of the batch is the oldest changes, and the rest is the newest, so that new runs
+// do not wait behind a bulk update. Copying out of order is safe because the rows are always current.
 func (o *PostgresOutbox) Next(ctx context.Context, limit int) (Batch, error) {
-	tx, err := o.conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return Batch{}, fmt.Errorf("starting outbox read: %w", err)
-	}
-	defer tx.Rollback()
-
-	reader := snapshotReader{ctx: ctx, tx: tx}
-	batch, err := reader.changes(limit)
+	batch, err := o.changes(ctx, limit)
 	if err != nil || len(batch.Changes) == 0 {
 		return batch, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT nextval('clickhouse_sync.instance_replica_version')`).Scan(&batch.Version); err != nil {
+	if err := o.conn.QueryRowContext(ctx, `SELECT nextval('clickhouse_sync.instance_replica_version')`).Scan(&batch.Version); err != nil {
 		return Batch{}, fmt.Errorf("taking a replica version: %w", err)
 	}
-	batch.Instances, err = reader.instances(batch.instanceIds())
+	batch.Instances, err = o.reader.Read(ctx, batch.instanceIds())
 	if err != nil {
 		return Batch{}, err
+	}
+	return batch, nil
+}
+
+func (o *PostgresOutbox) changes(ctx context.Context, limit int) (Batch, error) {
+	newest := limit / 4
+	rows, err := o.conn.QueryContext(ctx, `
+		WITH oldest AS (SELECT * FROM clickhouse_sync.instance_outbox ORDER BY seq LIMIT $1),
+			newest AS (SELECT * FROM clickhouse_sync.instance_outbox ORDER BY seq DESC LIMIT $2)
+		SELECT seq, instance_id, old_date_completed, EXTRACT(EPOCH FROM NOW() - queued_at)
+		FROM (SELECT * FROM oldest UNION SELECT * FROM newest) queued`, limit-newest, newest)
+	if err != nil {
+		return Batch{}, fmt.Errorf("loading outbox changes: %w", err)
+	}
+	defer rows.Close()
+
+	var batch Batch
+	for rows.Next() {
+		var c Change
+		var age float64
+		if err := rows.Scan(&c.Seq, &c.InstanceId, &c.OldDateCompleted, &age); err != nil {
+			return Batch{}, fmt.Errorf("reading an outbox change: %w", err)
+		}
+		batch.Changes = append(batch.Changes, c)
+		batch.OldestAge = max(batch.OldestAge, time.Duration(age*float64(time.Second)))
+	}
+	if err := rows.Err(); err != nil {
+		return Batch{}, fmt.Errorf("reading outbox changes: %w", err)
 	}
 	return batch, nil
 }
@@ -88,137 +111,4 @@ func (o *PostgresOutbox) Clear(ctx context.Context, changes []Change) error {
 		return fmt.Errorf("clearing %d changes: %w", len(changes), err)
 	}
 	return nil
-}
-
-type snapshotReader struct {
-	ctx context.Context
-	tx  *sql.Tx
-}
-
-func (r snapshotReader) each(what string, scan func(*sql.Rows) error, query string, args ...any) error {
-	rows, err := r.tx.QueryContext(r.ctx, query, args...)
-	if err != nil {
-		return fmt.Errorf("loading %s: %w", what, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return fmt.Errorf("reading %s: %w", what, err)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("reading %s: %w", what, err)
-	}
-	return nil
-}
-
-func (r snapshotReader) changes(limit int) (Batch, error) {
-	var batch Batch
-	err := r.each("outbox changes", func(rows *sql.Rows) error {
-		var c Change
-		var age float64
-		if err := rows.Scan(&c.Seq, &c.InstanceId, &c.OldDateCompleted, &age); err != nil {
-			return err
-		}
-		batch.Changes = append(batch.Changes, c)
-		batch.OldestAge = max(batch.OldestAge, time.Duration(age*float64(time.Second)))
-		return nil
-	}, `
-		SELECT seq, instance_id, old_date_completed, EXTRACT(EPOCH FROM NOW() - queued_at)
-		FROM clickhouse_sync.instance_outbox
-		ORDER BY seq LIMIT $1`, limit)
-	return batch, err
-}
-
-type playerKey struct{ instanceId, membershipId int64 }
-
-type characterKey struct {
-	playerKey
-	characterId int64
-}
-
-func (r snapshotReader) instances(instanceIds []int64) ([]Instance, error) {
-	ids := pq.Array(instanceIds)
-
-	weapons := map[characterKey][]dto.InstanceCharacterWeapon{}
-	err := r.each("instance weapons", func(rows *sql.Rows) error {
-		var k characterKey
-		var w dto.InstanceCharacterWeapon
-		if err := rows.Scan(&k.instanceId, &k.membershipId, &k.characterId, &w.WeaponHash, &w.Kills, &w.PrecisionKills); err != nil {
-			return err
-		}
-		weapons[k] = append(weapons[k], w)
-		return nil
-	}, `
-		SELECT instance_id, membership_id, character_id, weapon_hash, kills, precision_kills
-		FROM extended.instance_character_weapon
-		WHERE instance_id = ANY($1)`, ids)
-	if err != nil {
-		return nil, err
-	}
-
-	characters := map[playerKey][]dto.InstanceCharacter{}
-	err = r.each("instance characters", func(rows *sql.Rows) error {
-		var k playerKey
-		var c dto.InstanceCharacter
-		if err := rows.Scan(&k.instanceId, &k.membershipId, &c.CharacterId, &c.ClassHash, &c.EmblemHash, &c.Completed, &c.Score,
-			&c.Kills, &c.Assists, &c.Deaths, &c.PrecisionKills, &c.SuperKills, &c.GrenadeKills, &c.MeleeKills,
-			&c.TimePlayedSeconds, &c.StartSeconds); err != nil {
-			return err
-		}
-		c.Weapons = weapons[characterKey{k, c.CharacterId}]
-		characters[k] = append(characters[k], c)
-		return nil
-	}, `
-		SELECT instance_id, membership_id, character_id, class_hash, emblem_hash, completed, score,
-			kills, assists, deaths, precision_kills, super_kills, grenade_kills, melee_kills,
-			time_played_seconds, start_seconds
-		FROM extended.instance_character
-		WHERE instance_id = ANY($1)`, ids)
-	if err != nil {
-		return nil, err
-	}
-
-	players := map[int64][]dto.InstancePlayer{}
-	err = r.each("instance players", func(rows *sql.Rows) error {
-		var k playerKey
-		var p dto.InstancePlayer
-		if err := rows.Scan(&k.instanceId, &k.membershipId, &p.Finished, &p.TimePlayedSeconds, &p.Sherpas, &p.IsFirstClear); err != nil {
-			return err
-		}
-		p.Player.MembershipId = k.membershipId
-		p.Characters = characters[k]
-		players[k.instanceId] = append(players[k.instanceId], p)
-		return nil
-	}, `
-		SELECT instance_id, membership_id, completed, time_played_seconds, COALESCE(sherpas, 0), COALESCE(is_first_clear, false)
-		FROM core.instance_player
-		WHERE instance_id = ANY($1)`, ids)
-	if err != nil {
-		return nil, err
-	}
-
-	var instances []Instance
-	err = r.each("instances", func(rows *sql.Rows) error {
-		var inst Instance
-		var skulls pq.Int64Array
-		if err := rows.Scan(&inst.InstanceId, &inst.Hash, &inst.Completed, &inst.PlayerCount, &inst.Fresh, &inst.Flawless,
-			&inst.DateStarted, &inst.DateCompleted, &inst.MembershipType, &inst.DurationSeconds, &inst.Score,
-			&inst.IsWhitelisted, &inst.SeasonId, &skulls); err != nil {
-			return err
-		}
-		inst.Players = players[inst.InstanceId]
-		inst.SkullHashes = make([]uint32, len(skulls))
-		for i, skull := range skulls {
-			inst.SkullHashes[i] = uint32(skull)
-		}
-		instances = append(instances, inst)
-		return nil
-	}, `
-		SELECT instance_id, hash, completed, player_count, fresh, flawless,
-			date_started, date_completed, platform_type, duration, score,
-			COALESCE(is_whitelisted, false), season_id, skull_hashes
-		FROM core.instance
-		WHERE instance_id = ANY($1)`, ids)
-	return instances, err
 }
