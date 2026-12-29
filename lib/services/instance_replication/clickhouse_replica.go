@@ -46,5 +46,10 @@ func (r ClickHouseReplica) Write(ctx context.Context, batch Batch) error {
 
 // row returns the values in the column order of instance_replica: the instance table's columns, then its own.
 func (r ClickHouseReplica) row(inst Instance, version uint64, isDeleted uint8) []any {
-	return append(ClickHouseRow(&inst.Instance), boolToUInt8(inst.IsWhitelisted), inst.SeasonId, inst.SkullHashes, version, isDeleted)
+	return append(inst.columns(), version, isDeleted)
+}
+
+// columns returns the values in the column order of instance_live.
+func (i Instance) columns() []any {
+	return append(ClickHouseRow(&i.Instance), boolToUInt8(i.IsWhitelisted), i.SeasonId, i.SkullHashes)
 }
