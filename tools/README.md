@@ -20,6 +20,7 @@ Each tool can be run directly:
 - `activity-history-update` - Updates activity history for players who haven't been crawled recently
 - `fix-sherpa-clears` - Rebuilds sherpa and first clear columns to fix race conditions
 - `flag-restricted-pgcrs` - Flags PGCRs as restricted based on various criteria
+- `check-clickhouse` - Compares runs in Postgres with their ClickHouse copies and, with `-apply`, queues the ones that differ for iris
 - `process-single-pgcr` - Processes a single PGCR by instance ID
 - `update-skull-hashes` - Updates skull hashes in the database
 
