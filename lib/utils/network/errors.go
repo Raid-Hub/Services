@@ -1,6 +1,8 @@
 package network
 
 import (
+	"errors"
+	"io"
 	"strings"
 )
 
@@ -47,7 +49,9 @@ func CategorizeNetworkError(err error) *NetworkError {
 		}
 	}
 	// Check for connection errors
-	if strings.Contains(errStr, "connection refused") ||
+	if errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		strings.Contains(errStr, "connection refused") ||
 		strings.Contains(errStr, "connection reset") ||
 		strings.Contains(errStr, "no such host") ||
 		strings.Contains(errStr, "connection closed") ||
