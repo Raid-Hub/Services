@@ -42,7 +42,7 @@ func main() {
 			logging.MEMBERSHIP_ID: account.MembershipId,
 			"runs":                account.Runs,
 			"completions":         account.Completions,
-			"early_exits":         account.EarlyExits,
+			"drop_ins":            account.DropIns,
 		})
 	}
 	logger.Info("TAXI_FIND_DONE", map[string]any{"found": len(found), "applied": *apply})

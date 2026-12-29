@@ -10,26 +10,29 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 )
 
+// Taxis hand over and go in about 20 seconds; players who load in to reset or look around take about a minute.
+const dropInSeconds = 30
+
 // Activity is what an account did across a window of recent runs.
 type Activity struct {
 	MembershipId int64 `json:"-"`
 	Runs         int   `json:"runs"`
 	Completions  int   `json:"completions"`
-	EarlyExits   int   `json:"earlyExits"`
+	DropIns      int   `json:"dropIns"`
 }
 
-// LooksLikeTaxi reports whether the account finishes at most one run in a hundred and leaves
-// most of them within the cut-off.
+// LooksLikeTaxi reports whether the account finishes at most one run in a hundred and, in most
+// of them, leaves quickly from a run someone else was also in.
 func (a Activity) LooksLikeTaxi(minRuns int) bool {
-	return a.Runs >= minRuns && a.Completions*100 <= a.Runs && a.EarlyExits*2 > a.Runs
+	return a.Runs >= minRuns && a.Completions*100 <= a.Runs && a.DropIns*2 > a.Runs
 }
 
-// Completed and left-early runs are counted per distinct run because ClickHouse can hold a run twice.
+// Completed and drop-in runs are counted per distinct run because ClickHouse can hold a run twice.
 const recentActivityQuery = `
 	SELECT pid,
 		uniqExact(instance_id) AS runs,
 		uniqExactIf(instance_id, player_completed = 1),
-		uniqExactIf(instance_id, player_completed = 0 AND seconds_played < ?)
+		uniqExactIf(instance_id, player_completed = 0 AND seconds_played < ? AND length(players.membership_id) > 1)
 	FROM instance
 	ARRAY JOIN players.membership_id AS pid,
 		players.completed AS player_completed,
@@ -56,7 +59,7 @@ func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activ
 		return nil, err
 	}
 
-	rows, err := f.activity.Query(ctx, recentActivityQuery, taxiCutoffSeconds, since, uint64(minRuns))
+	rows, err := f.activity.Query(ctx, recentActivityQuery, dropInSeconds, since, uint64(minRuns))
 	if err != nil {
 		return nil, fmt.Errorf("reading recent activity: %w", err)
 	}
@@ -65,15 +68,15 @@ func (f Finder) Find(ctx context.Context, since time.Time, minRuns int) ([]Activ
 	var found []Activity
 	for rows.Next() {
 		var membershipId int64
-		var runs, completions, earlyExits uint64
-		if err := rows.Scan(&membershipId, &runs, &completions, &earlyExits); err != nil {
+		var runs, completions, dropIns uint64
+		if err := rows.Scan(&membershipId, &runs, &completions, &dropIns); err != nil {
 			return nil, fmt.Errorf("reading account activity: %w", err)
 		}
 		a := Activity{
 			MembershipId: membershipId,
 			Runs:         int(runs),
 			Completions:  int(completions),
-			EarlyExits:   int(earlyExits),
+			DropIns:      int(dropIns),
 		}
 		if !registered[membershipId] && a.LooksLikeTaxi(minRuns) {
 			found = append(found, a)
