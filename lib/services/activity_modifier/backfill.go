@@ -3,13 +3,11 @@ package activity_modifier
 import (
 	"context"
 	"database/sql"
-	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -31,83 +29,64 @@ type BackfillResult struct {
 	Conflicts []BackfillRange
 }
 
-// ParseBackfill reads ranges that all end by latestEnd and never overlap within an activity version.
+type backfillFile struct {
+	Steps []struct {
+		Step   int `json:"step"`
+		Tables struct {
+			ActivityModifier []struct {
+				ActivityID int       `json:"activity_id"`
+				VersionID  int       `json:"version_id"`
+				StartsAt   time.Time `json:"starts_at"`
+				EndsAt     time.Time `json:"ends_at"`
+				Hashes     []int64   `json:"modifier_hashes"`
+			} `json:"activity_modifier"`
+		} `json:"tables"`
+	} `json:"steps"`
+}
+
+// ParseBackfill reads ranges from a seed file. They all end by latestEnd and never overlap within an activity version.
 func ParseBackfill(r io.Reader, latestEnd time.Time) ([]BackfillRange, error) {
-	reader := csv.NewReader(r)
-	reader.Comment = '#'
-	if _, err := reader.Read(); err != nil {
-		return nil, fmt.Errorf("read header: %w", err)
+	var file backfillFile
+	decoder := json.NewDecoder(r)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
+		return nil, fmt.Errorf("read seed file: %w", err)
 	}
 
 	var ranges []BackfillRange
-	for {
-		record, err := reader.Read()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read csv: %w", err)
-		}
-		line, _ := reader.FieldPos(0)
-		parsed, err := parseRecord(record, latestEnd)
-		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", line, err)
-		}
-		for _, next := range parsed {
-			for _, previous := range ranges {
-				if previous.Key == next.Key && previous.StartsAt.Before(next.EndsAt) && next.StartsAt.Before(previous.EndsAt) {
-					return nil, fmt.Errorf("line %d: activity %d overlaps the range starting %s", line, next.ActivityID, previous.StartsAt.Format(time.RFC3339))
-				}
+	seen := map[Key][]Range{}
+	for _, step := range file.Steps {
+		for i, record := range step.Tables.ActivityModifier {
+			next := BackfillRange{
+				Key{ActivityID: record.ActivityID, VersionID: record.VersionID},
+				Range{StartsAt: record.StartsAt, EndsAt: record.EndsAt, Hashes: slices.Sorted(slices.Values(record.Hashes))},
 			}
+			if err := next.validate(latestEnd, seen[next.Key]); err != nil {
+				return nil, fmt.Errorf("record %d (activity %d, starting %s): %w", i+1, next.ActivityID, next.StartsAt.Format(time.RFC3339), err)
+			}
+			seen[next.Key] = append(seen[next.Key], next.Range)
 			ranges = append(ranges, next)
 		}
 	}
 	return ranges, nil
 }
 
-func parseRecord(record []string, latestEnd time.Time) ([]BackfillRange, error) {
-	if len(record) != 6 {
-		return nil, fmt.Errorf("want 6 columns, got %d", len(record))
+func (r BackfillRange) validate(latestEnd time.Time, previous []Range) error {
+	if r.ActivityID <= 0 || r.VersionID <= 0 {
+		return errors.New("activity_id and version_id are required")
 	}
-	startsAt, err := time.Parse(time.RFC3339, record[0])
-	if err != nil {
-		return nil, fmt.Errorf("starts_at: %w", err)
+	if !r.EndsAt.After(r.StartsAt) || r.EndsAt.After(latestEnd) {
+		return fmt.Errorf("range must be non-empty and end by %s", latestEnd.Format(time.RFC3339))
 	}
-	endsAt, err := time.Parse(time.RFC3339, record[1])
-	if err != nil {
-		return nil, fmt.Errorf("ends_at: %w", err)
+	if len(r.Hashes) == 0 || len(slices.Compact(slices.Clone(r.Hashes))) != len(r.Hashes) {
+		return errors.New("modifier_hashes must be non-empty without repeats")
 	}
-	if !endsAt.After(startsAt) || endsAt.After(latestEnd) {
-		return nil, fmt.Errorf("range must be non-empty and end by %s", latestEnd.Format(time.RFC3339))
-	}
-
-	var hashes []int64
-	for _, modifier := range strings.Split(record[4], "+") {
-		hash, err := strconv.ParseInt(modifier, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("modifier hash %q: %w", modifier, err)
+	for _, other := range previous {
+		if other.StartsAt.Before(r.EndsAt) && r.StartsAt.Before(other.EndsAt) {
+			return fmt.Errorf("overlaps the range starting %s", other.StartsAt.Format(time.RFC3339))
 		}
-		hashes = append(hashes, hash)
 	}
-	slices.Sort(hashes)
-	if len(slices.Compact(slices.Clone(hashes))) != len(hashes) {
-		return nil, errors.New("repeated modifier")
-	}
-
-	versionID, err := strconv.Atoi(record[3])
-	if err != nil {
-		return nil, fmt.Errorf("version id %q: %w", record[3], err)
-	}
-
-	var ranges []BackfillRange
-	for _, id := range strings.Split(record[2], "+") {
-		activityID, err := strconv.Atoi(id)
-		if err != nil {
-			return nil, fmt.Errorf("activity id %q: %w", id, err)
-		}
-		ranges = append(ranges, BackfillRange{Key{ActivityID: activityID, VersionID: versionID}, Range{StartsAt: startsAt, EndsAt: endsAt, Hashes: hashes}})
-	}
-	return ranges, nil
+	return nil
 }
 
 // Backfill writes historical ranges in one transaction, and rolls it back unless apply is set.

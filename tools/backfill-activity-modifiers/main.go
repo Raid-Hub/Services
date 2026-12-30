@@ -30,7 +30,7 @@ func main() {
 	defer flushSentry()
 	defer recoverSentry()
 
-	file, err := os.Open(filepath.Join(os.Getenv("SEEDS_DIR"), "master-raid-modifiers.csv"))
+	file, err := os.Open(filepath.Join(os.Getenv("SEEDS_DIR"), "raid-modifiers.json"))
 	if err != nil {
 		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_NO_DATA", err, map[string]any{})
 	}

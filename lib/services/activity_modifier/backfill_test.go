@@ -6,62 +6,46 @@ import (
 	"testing"
 )
 
-const header = "starts_at,ends_at,activity_ids,version_id,modifiers,source\n"
-
-func parse(rows string) ([]BackfillRange, error) {
-	return ParseBackfill(strings.NewReader(header+rows), at("2027-01-05T00:00:00Z"))
+func parse(records string) ([]BackfillRange, error) {
+	file := `{"steps":[{"step":1,"tables":{"activity_modifier":[` + records + `]}}]}`
+	return ParseBackfill(strings.NewReader(file), at("2027-01-05T00:00:00Z"))
 }
 
-func TestParseBackfillExpandsActivities(t *testing.T) {
-	got, err := parse("2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10+12,4,426976067+3810297122,post\n" +
-		"2021-07-06T17:00:00Z,2023-02-28T17:00:00Z,9,4,2751349583+68890788,fixed\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 3 {
-		t.Fatalf("got %d ranges, want 3", len(got))
-	}
-	if got[1].ActivityID != 12 || !slices.Equal(got[1].Hashes, []int64{solar, strand}) {
-		t.Errorf("second activity = %+v", got[1])
-	}
-	if !slices.Equal(got[2].Hashes, []int64{68890788, 2751349583}) {
-		t.Errorf("numeric hashes = %v", got[2].Hashes)
-	}
+func record(activity, version, starts, ends, hashes string) string {
+	return `{"activity_id":` + activity + `,"version_id":` + version + `,"starts_at":"` + starts + `","ends_at":"` + ends + `","modifier_hashes":[` + hashes + `]}`
 }
 
-func TestParseBackfillRejectsBadRows(t *testing.T) {
-	for name, rows := range map[string]string{
-		"modifier name":            "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,4,Solar,post\n",
-		"range ends before start":  "2023-04-04T17:00:00Z,2023-03-28T17:00:00Z,10,4,426976067,post\n",
-		"range past the last week": "2026-12-29T00:00:00Z,2027-01-05T17:00:00Z,10,4,426976067,post\n",
-		"same activity overlaps":   "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,4,426976067,post\n2023-04-01T17:00:00Z,2023-04-08T17:00:00Z,9+10,4,2691200658,post\n",
-		"repeated modifier":        "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,4,426976067+426976067,post\n",
-		"no activity":              "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,,4,426976067,post\n",
-	} {
-		if _, err := parse(rows); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func TestParseBackfillSkipsCommentsAndReportsTheFileLine(t *testing.T) {
-	got, err := ParseBackfill(strings.NewReader("# legend\n"+header+"# Vow: Solar\n2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,4,426976067,post\n"), at("2027-01-05T00:00:00Z"))
-	if err != nil || len(got) != 1 {
-		t.Fatalf("got %d ranges, err %v", len(got), err)
-	}
-	_, err = parse("# Vow: Solar\n2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,4,Solar,post\n")
-	if err == nil || !strings.Contains(err.Error(), "line 3:") {
-		t.Errorf("error = %v, want line 3", err)
-	}
-}
+const (
+	march28 = "2023-03-28T17:00:00Z"
+	april1  = "2023-04-01T17:00:00Z"
+	april4  = "2023-04-04T17:00:00Z"
+)
 
 func TestParseBackfillKeepsVersionsOfARaidApart(t *testing.T) {
-	got, err := parse("2018-07-17T17:00:00Z,2018-07-24T17:00:00Z,2,3,426976067,post\n" +
-		"2018-07-17T17:00:00Z,2018-07-24T17:00:00Z,2,4,2691200658,post\n")
+	got, err := parse(record("2", "3", march28, april4, "3810297122,426976067") + "," + record("2", "4", march28, april4, "2691200658"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].VersionID != 3 || got[1].VersionID != 4 {
-		t.Errorf("versions = %d, %d", got[0].VersionID, got[1].VersionID)
+	if len(got) != 2 || got[0].VersionID != 3 || got[1].VersionID != 4 {
+		t.Fatalf("got %+v", got)
+	}
+	if !slices.Equal(got[0].Hashes, []int64{solar, strand}) {
+		t.Errorf("hashes = %v", got[0].Hashes)
+	}
+}
+
+func TestParseBackfillRejectsBadRecords(t *testing.T) {
+	for name, records := range map[string]string{
+		"range ends before start":  record("10", "4", april4, march28, "426976067"),
+		"range past the last week": record("10", "4", march28, "2027-01-05T17:00:00Z", "426976067"),
+		"same activity overlaps":   record("10", "4", march28, april4, "426976067") + "," + record("10", "4", april1, "2023-04-08T17:00:00Z", "2691200658"),
+		"repeated modifier":        record("10", "4", march28, april4, "426976067,426976067"),
+		"no modifiers":             record("10", "4", march28, april4, ""),
+		"no activity":              record("0", "4", march28, april4, "426976067"),
+		"misspelled field":         `{"activity":10}`,
+	} {
+		if _, err := parse(records); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
