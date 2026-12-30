@@ -23,7 +23,7 @@ type BackfillResult struct {
 	Deleted   int
 	Inserted  int
 	Unchanged int
-	// Moved counts stored ranges with the same modifiers whose start was moved back to the backfilled one.
+	// Moved counts stored ranges widened back to the backfilled start.
 	Moved int
 	// Conflicts are ranges left out because a different stored range covers part of the same time.
 	Conflicts []BackfillRange
@@ -91,8 +91,8 @@ func (r BackfillRange) validate(latestEnd time.Time, previous []Range) error {
 
 // Backfill writes historical ranges in one transaction, and rolls it back unless apply is set.
 // With replace, every stored range of the given versions starting before cutoff is deleted first; without it,
-// stored ranges keep their modifiers and end, though one that starts inside a backfilled range with the same
-// modifiers has its start moved back to it.
+// stored ranges are left as they are, except that one starting inside a backfilled range, with no modifier the
+// backfilled range lacks, is moved back to its start and given its modifiers. Its end is kept.
 func (s *Store) Backfill(ctx context.Context, ranges []BackfillRange, cutoff time.Time, replace, apply bool) (BackfillResult, error) {
 	var result BackfillResult
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -154,9 +154,9 @@ func (s *Store) Backfill(ctx context.Context, ranges []BackfillRange, cutoff tim
 
 func moveStart(ctx context.Context, tx *sql.Tx, r BackfillRange) (bool, error) {
 	updated, err := tx.ExecContext(ctx, `
-		UPDATE definitions.activity_modifier SET starts_at = $3
+		UPDATE definitions.activity_modifier SET starts_at = $3, modifier_hashes = $5
 		WHERE activity_id = $1 AND version_id = $2 AND starts_at > $3 AND starts_at < $4
-			AND modifier_hashes @> $5 AND modifier_hashes <@ $5`,
+			AND modifier_hashes <@ $5`,
 		r.ActivityID, r.VersionID, r.StartsAt, r.EndsAt, pq.Array(r.Hashes))
 	if err != nil {
 		return false, err
