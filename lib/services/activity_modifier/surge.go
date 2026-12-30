@@ -12,7 +12,7 @@ func IsSurge(name, description string) bool {
 	return strings.HasSuffix(name, " Surge") && strings.Contains(description, "outgoing")
 }
 
-// UnlistedModifiers returns the modifiers on Master raids that are not known surges.
+// UnlistedModifiers returns the modifiers on Master raids that are not known surges or overcharges.
 func UnlistedModifiers(milestones map[string]bungie.PublicMilestone, activities map[uint32]Activity) []int64 {
 	var unlisted []int64
 	for _, milestone := range milestones {
@@ -21,7 +21,7 @@ func UnlistedModifiers(milestones map[string]bungie.PublicMilestone, activities 
 				continue
 			}
 			for _, hash := range entry.ModifierHashes {
-				if !surgeHashes[hash] {
+				if !surgeHashes[hash] && !overchargeHashes[hash] {
 					unlisted = append(unlisted, hash)
 				}
 			}

@@ -67,6 +67,12 @@ func collect(ctx context.Context) error {
 		return err
 	}
 
+	overcharges, err := raidOvercharges(bungieCtx, observations, milestones, activities)
+	if err != nil {
+		return err
+	}
+	observations = activity_modifier.AddOvercharges(observations, overcharges)
+
 	steps, err := store.Apply(ctx, observations, now)
 	if err != nil {
 		return err
@@ -86,7 +92,67 @@ func collect(ctx context.Context) error {
 	return nil
 }
 
-// rejectUnknownSurges fails the run rather than store a surge set that is missing one.
+// raidOvercharges reads each raid's overcharged weapon from its milestone, or from its activity
+// definitions when Bungie does not list the raid this week.
+func raidOvercharges(
+	ctx context.Context,
+	observations []activity_modifier.Observation,
+	milestones map[string]bungie.PublicMilestone,
+	activities map[uint32]activity_modifier.Activity,
+) (map[activity_modifier.Key]int64, error) {
+	featured := map[activity_modifier.Key][][]int64{}
+	for _, milestone := range milestones {
+		for _, entry := range milestone.Activities {
+			if activity := activities[entry.ActivityHash]; activity.IsMasterRaid {
+				featured[activity.Key] = append(featured[activity.Key], entry.ModifierHashes)
+			}
+		}
+	}
+
+	overcharges := map[activity_modifier.Key]int64{}
+	for _, observation := range observations {
+		key := observation.Key
+		hash, listed, err := activity_modifier.Overcharge(featured[key])
+		if err == nil && listed == 0 {
+			var defined [][]int64
+			if defined, err = definedModifiers(ctx, key, activities); err != nil {
+				return nil, err
+			}
+			hash, listed, err = activity_modifier.Overcharge(defined)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("activity %d version %d: %w", key.ActivityID, key.VersionID, err)
+		}
+		if listed > 1 {
+			logger.Info("OVERCHARGE_AMBIGUOUS", map[string]any{"activity_id": key.ActivityID, "weapons": listed})
+		}
+		overcharges[key] = hash
+	}
+	return overcharges, nil
+}
+
+func definedModifiers(ctx context.Context, key activity_modifier.Key, activities map[uint32]activity_modifier.Activity) ([][]int64, error) {
+	var lists [][]int64
+	for activityHash, activity := range activities {
+		if activity.Key != key {
+			continue
+		}
+		definition, err := fetch(ctx, func(ctx context.Context) (bungie.BungieHttpResult[bungie.ActivityDefinition], error) {
+			return bungie.Client.GetActivityDefinition(ctx, activityHash)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("look up activity %d: %w", activityHash, err)
+		}
+		var list []int64
+		for _, modifier := range definition.Modifiers {
+			list = append(list, modifier.ActivityModifierHash)
+		}
+		lists = append(lists, list)
+	}
+	return lists, nil
+}
+
+// rejectUnknownSurges fails the run rather than store a set that is missing a surge or an overcharge.
 func rejectUnknownSurges(ctx context.Context, modifiers []int64) error {
 	for _, hash := range modifiers {
 		definition, err := fetch(ctx, func(ctx context.Context) (bungie.BungieHttpResult[bungie.ActivityModifierDefinition], error) {
@@ -96,8 +162,8 @@ func rejectUnknownSurges(ctx context.Context, modifiers []int64) error {
 			return fmt.Errorf("look up modifier %d: %w", hash, err)
 		}
 		display := definition.DisplayProperties
-		if activity_modifier.IsSurge(display.Name, display.Description) {
-			return fmt.Errorf("unknown surge %q (%d) on a master raid", display.Name, hash)
+		if activity_modifier.IsSurge(display.Name, display.Description) || activity_modifier.IsOvercharge(display.Name) {
+			return fmt.Errorf("unknown surge or overcharge %q (%d) on a master raid", display.Name, hash)
 		}
 	}
 	return nil
