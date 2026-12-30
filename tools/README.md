@@ -26,7 +26,7 @@ These tools are scheduled via the crontab in the sibling `infra` repository:
 These tools are available to run manually and are not listed as scheduled jobs:
 
 - `activity-history-scan` - Scans player activity history
-- `check-clickhouse` - Compares Postgres runs with their ClickHouse copies and can queue differences for Iris
+- `check-clickhouse` - Compares Postgres runs with their ClickHouse copies and, with `-apply`, queues differences for Iris without waiting on outbox size
 - `clear-flags` - Clears player flags
 - `clear-player` - Clears a player's data
 - `enqueue-cheat-check` - Queues instance IDs for cheat checks
