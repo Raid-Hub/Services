@@ -22,7 +22,7 @@ var (
 )
 
 func main() {
-	replace := flag.Bool("replace", false, "Delete the stored Master ranges from before the collector's first week first, to apply corrections")
+	replace := flag.Bool("replace", false, "Delete the stored ranges of the file's versions from before the collector's first week first, to apply corrections")
 	apply := flag.Bool("apply", false, "Write the ranges; without it only report what would change")
 	logging.ParseFlags()
 
@@ -48,6 +48,7 @@ func main() {
 	for _, r := range result.Conflicts {
 		logger.Info("ACTIVITY_MODIFIER_BACKFILL_CONFLICT", map[string]any{
 			"activity_id": r.ActivityID,
+			"version_id":  r.VersionID,
 			"starts_at":   r.StartsAt,
 		})
 	}
