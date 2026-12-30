@@ -10,11 +10,7 @@ import (
 	"github.com/lib/pq"
 )
 
-const (
-	checkBatchSize = 2000
-	// maxQueued keeps the outbox short while history is being queued, so live changes behind it are still copied quickly.
-	maxQueued = 5000
-)
+const checkBatchSize = 2000
 
 // Checker compares the runs in Postgres with their ClickHouse copies.
 type Checker struct {
@@ -58,11 +54,6 @@ func (c Checker) LastRuns(ctx context.Context, count int) (int64, error) {
 func (c Checker) Check(ctx context.Context, options CheckOptions, progress func(CheckResult)) (CheckResult, error) {
 	result := CheckResult{Last: options.After}
 	for {
-		if options.Queue {
-			if err := c.waitForRoom(ctx); err != nil {
-				return result, err
-			}
-		}
 		ids, err := c.idsAfter(ctx, result.Last, options.Through)
 		if err != nil || len(ids) == 0 {
 			return result, err
@@ -191,22 +182,4 @@ func (c Checker) queue(ctx context.Context, changes []Change) error {
 		return fmt.Errorf("queueing %d runs: %w", len(changes), err)
 	}
 	return nil
-}
-
-// waitForRoom returns once iris has worked the outbox down.
-func (c Checker) waitForRoom(ctx context.Context) error {
-	for {
-		var queued int
-		if err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT FROM clickhouse_sync.instance_outbox LIMIT $1) q`, maxQueued).Scan(&queued); err != nil {
-			return fmt.Errorf("measuring the outbox: %w", err)
-		}
-		if queued < maxQueued {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
 }
