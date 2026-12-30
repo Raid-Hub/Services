@@ -35,21 +35,30 @@ type BackfillResult struct {
 
 // ParseBackfill reads ranges that all end by latestEnd and never overlap within an activity.
 func ParseBackfill(r io.Reader, latestEnd time.Time) ([]BackfillRange, error) {
-	records, err := csv.NewReader(r).ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("read csv: %w", err)
+	reader := csv.NewReader(r)
+	reader.Comment = '#'
+	if _, err := reader.Read(); err != nil {
+		return nil, fmt.Errorf("read header: %w", err)
 	}
 
 	var ranges []BackfillRange
-	for i, record := range records[1:] {
+	for {
+		record, err := reader.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read csv: %w", err)
+		}
+		line, _ := reader.FieldPos(0)
 		parsed, err := parseRecord(record, latestEnd)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", i+2, err)
+			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
 		for _, next := range parsed {
 			for _, previous := range ranges {
 				if previous.ActivityID == next.ActivityID && previous.StartsAt.Before(next.EndsAt) && next.StartsAt.Before(previous.EndsAt) {
-					return nil, fmt.Errorf("line %d: activity %d overlaps the range starting %s", i+2, next.ActivityID, previous.StartsAt.Format(time.RFC3339))
+					return nil, fmt.Errorf("line %d: activity %d overlaps the range starting %s", line, next.ActivityID, previous.StartsAt.Format(time.RFC3339))
 				}
 			}
 			ranges = append(ranges, next)

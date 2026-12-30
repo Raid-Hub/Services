@@ -43,3 +43,14 @@ func TestParseBackfillRejectsBadRows(t *testing.T) {
 		}
 	}
 }
+
+func TestParseBackfillSkipsCommentsAndReportsTheFileLine(t *testing.T) {
+	got, err := ParseBackfill(strings.NewReader("# legend\n"+header+"# Vow: Solar\n2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,426976067,post\n"), at("2027-01-05T00:00:00Z"))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %d ranges, err %v", len(got), err)
+	}
+	_, err = parse("# Vow: Solar\n2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solar,post\n")
+	if err == nil || !strings.Contains(err.Error(), "line 3:") {
+		t.Errorf("error = %v, want line 3", err)
+	}
+}
