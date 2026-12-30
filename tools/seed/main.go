@@ -13,7 +13,7 @@ import (
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/utils/logging"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 )
 
 var logger = logging.NewLogger("seed")
