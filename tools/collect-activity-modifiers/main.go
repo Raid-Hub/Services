@@ -57,12 +57,17 @@ func collect(ctx context.Context) error {
 		return err
 	}
 
-	observations, unknown := activity_modifier.Observe(milestones, activities)
+	featured, unknown := activity_modifier.Observe(milestones, activities)
 	if len(unknown) > 0 {
 		logger.Warn("UNKNOWN_ACTIVITY_WITH_SURGES", nil, map[string]any{"hashes": unknown})
 	}
+	now := time.Now()
+	observations, err := activity_modifier.SpreadToMasterRaids(featured, activities, now)
+	if err != nil {
+		return err
+	}
 
-	steps, err := store.Apply(ctx, observations, time.Now())
+	steps, err := store.Apply(ctx, observations, now)
 	if err != nil {
 		return err
 	}
