@@ -226,3 +226,13 @@ type CoreSettingsConfiguration struct {
 type CoreSystem struct {
 	Enabled bool `json:"enabled"`
 }
+
+type PublicMilestone struct {
+	EndDate    time.Time           `json:"endDate"`
+	Activities []MilestoneActivity `json:"activities"`
+}
+
+type MilestoneActivity struct {
+	ActivityHash   uint32  `json:"activityHash"`
+	ModifierHashes []int64 `json:"modifierHashes"`
+}

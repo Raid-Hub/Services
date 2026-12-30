@@ -423,3 +423,8 @@ func (c *BungieClient) GetActivityHistoryPage(ctx context.Context, membershipTyp
 		"page":                  page,
 	})
 }
+
+func (c *BungieClient) GetPublicMilestones(ctx context.Context) (BungieHttpResult[map[string]PublicMilestone], error) {
+	url := c.makeURL("/Platform/Destiny2/Milestones/", nil)
+	return get[map[string]PublicMilestone](ctx, c, url, "get_public_milestones", nil)
+}
