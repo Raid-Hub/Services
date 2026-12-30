@@ -35,12 +35,14 @@ type BackfillResult struct {
 	Deleted   int
 	Inserted  int
 	Unchanged int
+	// Moved counts stored ranges with the same modifiers whose start was moved back to the backfilled one.
+	Moved int
 	// Conflicts are ranges left out because a different stored range covers part of the same time.
 	Conflicts []BackfillRange
 }
 
-// ParseBackfill reads ranges that all end by cutoff and never overlap within an activity.
-func ParseBackfill(r io.Reader, cutoff time.Time) ([]BackfillRange, error) {
+// ParseBackfill reads ranges that all end by latestEnd and never overlap within an activity.
+func ParseBackfill(r io.Reader, latestEnd time.Time) ([]BackfillRange, error) {
 	records, err := csv.NewReader(r).ReadAll()
 	if err != nil {
 		return nil, fmt.Errorf("read csv: %w", err)
@@ -48,7 +50,7 @@ func ParseBackfill(r io.Reader, cutoff time.Time) ([]BackfillRange, error) {
 
 	var ranges []BackfillRange
 	for i, record := range records[1:] {
-		parsed, err := parseRecord(record, cutoff)
+		parsed, err := parseRecord(record, latestEnd)
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", i+2, err)
 		}
@@ -64,7 +66,7 @@ func ParseBackfill(r io.Reader, cutoff time.Time) ([]BackfillRange, error) {
 	return ranges, nil
 }
 
-func parseRecord(record []string, cutoff time.Time) ([]BackfillRange, error) {
+func parseRecord(record []string, latestEnd time.Time) ([]BackfillRange, error) {
 	if len(record) != 5 {
 		return nil, fmt.Errorf("want 5 columns, got %d", len(record))
 	}
@@ -76,8 +78,8 @@ func parseRecord(record []string, cutoff time.Time) ([]BackfillRange, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ends_at: %w", err)
 	}
-	if !endsAt.After(startsAt) || endsAt.After(cutoff) {
-		return nil, fmt.Errorf("range must be non-empty and end by %s", cutoff.Format(time.RFC3339))
+	if !endsAt.After(startsAt) || endsAt.After(latestEnd) {
+		return nil, fmt.Errorf("range must be non-empty and end by %s", latestEnd.Format(time.RFC3339))
 	}
 
 	var hashes []int64
@@ -108,7 +110,8 @@ func parseRecord(record []string, cutoff time.Time) ([]BackfillRange, error) {
 
 // Backfill writes historical Master ranges in one transaction, and rolls it back unless apply is set.
 // With replace, every stored Master range starting before cutoff is deleted first; without it,
-// stored ranges are left as they are.
+// stored ranges keep their modifiers and end, though one that starts inside a backfilled range with the same
+// modifiers has its start moved back to it.
 func (s *Store) Backfill(ctx context.Context, ranges []BackfillRange, cutoff time.Time, replace, apply bool) (BackfillResult, error) {
 	var result BackfillResult
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -129,7 +132,7 @@ func (s *Store) Backfill(ctx context.Context, ranges []BackfillRange, cutoff tim
 	for _, r := range ranges {
 		var stored, identical int
 		err := tx.QueryRowContext(ctx, `
-			SELECT count(*), count(*) FILTER (WHERE starts_at = $3 AND ends_at = $4 AND modifier_hashes @> $5 AND modifier_hashes <@ $5)
+			SELECT count(*), count(*) FILTER (WHERE starts_at = $3 AND ends_at >= $4 AND modifier_hashes @> $5 AND modifier_hashes <@ $5)
 			FROM definitions.activity_modifier
 			WHERE activity_id = $1 AND version_id = $2 AND starts_at < $4 AND ends_at > $3`,
 			r.ActivityID, masterVersionID, r.StartsAt, r.EndsAt, pq.Array(r.Hashes)).Scan(&stored, &identical)
@@ -148,7 +151,17 @@ func (s *Store) Backfill(ctx context.Context, ranges []BackfillRange, cutoff tim
 		case stored == 1 && identical == 1:
 			result.Unchanged++
 		default:
-			result.Conflicts = append(result.Conflicts, r)
+			moved := false
+			if stored == 1 {
+				if moved, err = moveStart(ctx, tx, r); err != nil {
+					return result, fmt.Errorf("activity %d at %s: %w", r.ActivityID, r.StartsAt.Format(time.RFC3339), err)
+				}
+			}
+			if moved {
+				result.Moved++
+			} else {
+				result.Conflicts = append(result.Conflicts, r)
+			}
 		}
 	}
 
@@ -156,6 +169,19 @@ func (s *Store) Backfill(ctx context.Context, ranges []BackfillRange, cutoff tim
 		return result, nil
 	}
 	return result, tx.Commit()
+}
+
+func moveStart(ctx context.Context, tx *sql.Tx, r BackfillRange) (bool, error) {
+	updated, err := tx.ExecContext(ctx, `
+		UPDATE definitions.activity_modifier SET starts_at = $3
+		WHERE activity_id = $1 AND version_id = $2 AND starts_at > $3 AND starts_at < $4
+			AND modifier_hashes @> $5 AND modifier_hashes <@ $5`,
+		r.ActivityID, masterVersionID, r.StartsAt, r.EndsAt, pq.Array(r.Hashes))
+	if err != nil {
+		return false, err
+	}
+	count, err := updated.RowsAffected()
+	return count == 1, err
 }
 
 // deleteBefore refuses if a range starting before cutoff runs past it, since only the collector writes such a range.

@@ -9,7 +9,7 @@ import (
 const header = "starts_at,ends_at,activity_ids,modifiers,source\n"
 
 func parse(rows string) ([]BackfillRange, error) {
-	return ParseBackfill(strings.NewReader(header+rows), at("2026-12-29T17:00:00Z"))
+	return ParseBackfill(strings.NewReader(header+rows), at("2027-01-05T00:00:00Z"))
 }
 
 func TestParseBackfillExpandsActivitiesAndNamedSurges(t *testing.T) {
@@ -31,12 +31,12 @@ func TestParseBackfillExpandsActivitiesAndNamedSurges(t *testing.T) {
 
 func TestParseBackfillRejectsBadRows(t *testing.T) {
 	for name, rows := range map[string]string{
-		"unknown surge name":          "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solr,post\n",
-		"range ends before start":     "2023-04-04T17:00:00Z,2023-03-28T17:00:00Z,10,Solar,post\n",
-		"range reaches the collector": "2026-12-29T00:00:00Z,2026-12-30T00:00:00Z,10,Solar,post\n",
-		"same activity overlaps":      "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solar,post\n2023-04-01T17:00:00Z,2023-04-08T17:00:00Z,9+10,Arc,post\n",
-		"repeated modifier":           "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solar+Solar,post\n",
-		"no activity":                 "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,,Solar,post\n",
+		"unknown surge name":       "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solr,post\n",
+		"range ends before start":  "2023-04-04T17:00:00Z,2023-03-28T17:00:00Z,10,Solar,post\n",
+		"range past the last week": "2026-12-29T00:00:00Z,2027-01-05T17:00:00Z,10,Solar,post\n",
+		"same activity overlaps":   "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solar,post\n2023-04-01T17:00:00Z,2023-04-08T17:00:00Z,9+10,Arc,post\n",
+		"repeated modifier":        "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,10,Solar+Solar,post\n",
+		"no activity":              "2023-03-28T17:00:00Z,2023-04-04T17:00:00Z,,Solar,post\n",
 	} {
 		if _, err := parse(rows); err == nil {
 			t.Errorf("%s: accepted", name)
