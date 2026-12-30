@@ -13,7 +13,7 @@ import (
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/utils/logging"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 )
 
 var logger = logging.NewLogger("seed")
@@ -42,6 +42,23 @@ type StepData struct {
 
 type SeedFile struct {
 	Steps []StepData `json:"steps"`
+}
+
+// columnValue turns a JSON list of numbers into an integer array column value.
+func columnValue(value any) any {
+	list, ok := value.([]any)
+	if !ok {
+		return value
+	}
+	numbers := make([]int64, 0, len(list))
+	for _, item := range list {
+		number, ok := item.(float64)
+		if !ok {
+			return value
+		}
+		numbers = append(numbers, int64(number))
+	}
+	return pq.Array(numbers)
 }
 
 func seedFile(db *sql.DB, filePath string) error {
@@ -106,7 +123,7 @@ func seedFile(db *sql.DB, filePath string) error {
 			for _, record := range records {
 				values := make([]any, len(columns))
 				for i, col := range columns {
-					values[i] = record[col]
+					values[i] = columnValue(record[col])
 				}
 
 				result, err := stmt.Exec(values...)
