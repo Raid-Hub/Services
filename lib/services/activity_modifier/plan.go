@@ -68,8 +68,6 @@ func Plan(latest *Range, seen Observation, now time.Time) Step {
 	}
 
 	switch {
-	case latest.EndsAt.After(boundary) && onlyAddsOvercharge(latest.Hashes, seen.Hashes):
-		return Step{Action: Replace, Boundary: latest.StartsAt}
 	case latest.StartsAt.Equal(boundary):
 		return Step{Action: Replace, Boundary: boundary}
 	case latest.EndsAt.After(boundary):

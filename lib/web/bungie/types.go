@@ -237,12 +237,6 @@ type MilestoneActivity struct {
 	ModifierHashes []int64 `json:"modifierHashes"`
 }
 
-type ActivityDefinition struct {
-	Modifiers []struct {
-		ActivityModifierHash int64 `json:"activityModifierHash"`
-	} `json:"modifiers"`
-}
-
 type ActivityModifierDefinition struct {
 	DisplayProperties struct {
 		Name        string `json:"name"`
