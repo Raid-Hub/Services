@@ -30,40 +30,18 @@ func main() {
 	defer flushSentry()
 	defer recoverSentry()
 
-	seeds := os.Getenv("SEEDS_DIR")
-	rangeFile, err := os.Open(filepath.Join(seeds, "raid-modifiers.json"))
+	file, err := os.Open(filepath.Join(os.Getenv("SEEDS_DIR"), "raid-modifiers.json"))
 	if err != nil {
 		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_NO_DATA", err, map[string]any{})
 	}
-	defer rangeFile.Close()
-	ranges, err := activity_modifier.ParseBackfill(rangeFile, dataEnd)
-	if err != nil {
-		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_INVALID", err, map[string]any{})
-	}
-	definitionFile, err := os.Open(filepath.Join(seeds, "activity-modifier-definitions.json"))
-	if err != nil {
-		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_NO_DATA", err, map[string]any{})
-	}
-	defer definitionFile.Close()
-	definitions, err := activity_modifier.ParseDefinitions(definitionFile)
+	defer file.Close()
+	ranges, err := activity_modifier.ParseBackfill(file, dataEnd)
 	if err != nil {
 		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_INVALID", err, map[string]any{})
 	}
 
 	postgres.Wait()
-	store := activity_modifier.NewStore(postgres.DB)
-	names, err := store.BackfillDefinitions(context.Background(), definitions, *apply)
-	if err != nil {
-		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_FAILED", err, map[string]any{})
-	}
-	logger.Info("ACTIVITY_MODIFIER_DEFINITIONS_DONE", map[string]any{
-		"inserted":  names.Inserted,
-		"updated":   names.Updated,
-		"unchanged": names.Unchanged,
-		"applied":   *apply,
-	})
-
-	result, err := store.Backfill(context.Background(), ranges, historyEnd, *replace, *apply)
+	result, err := activity_modifier.NewStore(postgres.DB).Backfill(context.Background(), ranges, historyEnd, *replace, *apply)
 	if err != nil {
 		logger.Fatal("ACTIVITY_MODIFIER_BACKFILL_FAILED", err, map[string]any{})
 	}
