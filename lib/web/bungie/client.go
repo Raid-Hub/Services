@@ -428,3 +428,8 @@ func (c *BungieClient) GetPublicMilestones(ctx context.Context) (BungieHttpResul
 	url := c.makeURL("/Platform/Destiny2/Milestones/", nil)
 	return get[map[string]PublicMilestone](ctx, c, url, "get_public_milestones", nil)
 }
+
+func (c *BungieClient) GetActivityModifierDefinition(ctx context.Context, hash int64) (BungieHttpResult[ActivityModifierDefinition], error) {
+	url := c.makeURL(fmt.Sprintf("/Platform/Destiny2/Manifest/DestinyActivityModifierDefinition/%d/", hash), nil)
+	return get[ActivityModifierDefinition](ctx, c, url, "get_activity_modifier_definition", map[string]any{"hash": hash})
+}

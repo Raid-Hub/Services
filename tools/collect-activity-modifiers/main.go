@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/services/activity_modifier"
@@ -45,6 +46,10 @@ func collect(ctx context.Context) error {
 		return err
 	}
 
+	if err := rejectUnknownSurges(ctx, activity_modifier.UnlistedModifiers(*result.Data, activities)); err != nil {
+		return err
+	}
+
 	observations, unknown := activity_modifier.Observe(*result.Data, activities)
 	if len(unknown) > 0 {
 		logger.Warn("UNKNOWN_ACTIVITY_WITH_SURGES", nil, map[string]any{"hashes": unknown})
@@ -66,5 +71,23 @@ func collect(ctx context.Context) error {
 		}
 	}
 	logger.Info("ACTIVITY_MODIFIERS_COLLECTED", map[string]any{"raids": len(observations)})
+	return nil
+}
+
+// rejectUnknownSurges fails the run rather than store a surge set that is missing one.
+func rejectUnknownSurges(ctx context.Context, modifiers []int64) error {
+	for _, hash := range modifiers {
+		result, err := bungie.Client.GetActivityModifierDefinition(ctx, hash)
+		if err != nil {
+			return fmt.Errorf("look up modifier %d: %w", hash, err)
+		}
+		if result.Data == nil {
+			return fmt.Errorf("look up modifier %d: no definition", hash)
+		}
+		display := result.Data.DisplayProperties
+		if activity_modifier.IsSurge(display.Name, display.Description) {
+			return fmt.Errorf("unknown surge %q (%d) on a master raid", display.Name, hash)
+		}
+	}
 	return nil
 }
