@@ -19,6 +19,7 @@ These tools are scheduled via the crontab in the sibling `infra` repository:
 - `manifest-downloader` - Downloads the Destiny 2 manifest
 - `process-missed-pgcrs` - Processes missed PGCRs
 - `refresh-view` - Refreshes materialized views
+- `collect-activity-modifiers` - Records Master raid surges from Bungie public milestones (meant to run hourly via cron)
 
 ### Other Tools
 
