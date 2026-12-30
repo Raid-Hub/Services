@@ -17,14 +17,6 @@ import (
 
 const masterVersionID = 4
 
-var surgeNames = map[string]int64{
-	"Arc":    2691200658,
-	"Solar":  426976067,
-	"Void":   3196075844,
-	"Stasis": 3809788899,
-	"Strand": 3810297122,
-}
-
 // BackfillRange is one historical range of one Master raid.
 type BackfillRange struct {
 	ActivityID int
@@ -84,11 +76,9 @@ func parseRecord(record []string, latestEnd time.Time) ([]BackfillRange, error) 
 
 	var hashes []int64
 	for _, modifier := range strings.Split(record[3], "+") {
-		hash, named := surgeNames[modifier]
-		if !named {
-			if hash, err = strconv.ParseInt(modifier, 10, 64); err != nil {
-				return nil, fmt.Errorf("unknown modifier %q", modifier)
-			}
+		hash, err := strconv.ParseInt(modifier, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("modifier hash %q: %w", modifier, err)
 		}
 		hashes = append(hashes, hash)
 	}
