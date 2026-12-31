@@ -243,8 +243,12 @@ var Pantheon2Heuristic = ActivityHeuristic{
 			{MinPlayers: 3, CheatedChance: 0.10},
 		},
 		pantheonVersionInsurrectionPrimeRevolutionary: {
+			// Trio fresh is legitimate (world first trio flawless published 2026-07-22).
+			// MinPlayers 3 must come before 4: iterateLowmanData returns 0.995 on the first
+			// entry whose MinPlayers exceeds the team size, which made the old {MinPlayers: 3}
+			// row unreachable and scored every trio as impossible.
+			{MinPlayers: 3},
 			{MinPlayers: 4, CheatedChance: 0.15},
-			{MinPlayers: 3, CheatedChance: 0.35},
 		},
 	},
 	CheckpointLowman: map[int][]LowmanData{

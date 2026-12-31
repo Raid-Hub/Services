@@ -532,6 +532,87 @@ func TestKnownStrategyWindowStillFlagsAFullTeamClearWithNoKills(t *testing.T) {
 	}
 }
 
+func TestTrioFreshInsurrectionPrimeIsNotFlagged(t *testing.T) {
+	// Trio fresh Insurrection Prime (version 134) is legitimate, flawless or not. The world's
+	// first trio flawless was published 2026-07-22; there is no date cutoff on this allowance.
+	completed := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
+	flawless := withDuration(newInstance(102, pantheonVersionInsurrectionPrimeRevolutionary, 3, 1500, true, completed), 70*60)
+	flawless.Flawless = ptr(true)
+	plain := withDuration(newInstance(102, pantheonVersionInsurrectionPrimeRevolutionary, 3, 1500, true, completed), 70*60)
+
+	flawlessResult, flawlessPlayers := applyHeuristic(flawless)
+	plainResult, plainPlayers := applyHeuristic(plain)
+
+	if flawlessResult.Probability > Threshold || hasBits(flawlessResult.Reason, TooFewPlayersFresh) || hasBits(flawlessResult.Reason, UnlikelyLowman) {
+		t.Fatalf("trio fresh flawless probability = %v reason = %b (%q), want unflagged", flawlessResult.Probability, flawlessResult.Reason, flawlessResult.Explanation)
+	}
+	for id, p := range flawlessPlayers {
+		if p.Probability > Threshold {
+			t.Fatalf("trio fresh flawless player %d probability = %v (%q), want <= %v", id, p.Probability, p.Explanation, Threshold)
+		}
+	}
+	if plainResult.Probability > Threshold || hasBits(plainResult.Reason, TooFewPlayersFresh) || hasBits(plainResult.Reason, UnlikelyLowman) {
+		t.Fatalf("trio fresh probability = %v reason = %b (%q), want unflagged", plainResult.Probability, plainResult.Reason, plainResult.Explanation)
+	}
+	for id, p := range plainPlayers {
+		if p.Probability > Threshold {
+			t.Fatalf("trio fresh player %d probability = %v (%q), want <= %v", id, p.Probability, p.Explanation, Threshold)
+		}
+	}
+}
+
+func TestDuoAndSoloFreshInsurrectionPrimeStayImpossible(t *testing.T) {
+	completed := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
+	duo, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionInsurrectionPrimeRevolutionary, 2, 1500, true, completed), 70*60))
+	solo, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionInsurrectionPrimeRevolutionary, 1, 1500, true, completed), 70*60))
+
+	if duo.Probability < 0.99 || !hasBits(duo.Reason, TooFewPlayersFresh) {
+		t.Fatalf("duo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", duo.Probability, duo.Reason)
+	}
+	if solo.Probability < 0.99 || !hasBits(solo.Reason, TooFewPlayersFresh) {
+		t.Fatalf("solo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", solo.Probability, solo.Reason)
+	}
+
+	fourPlayer, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionInsurrectionPrimeRevolutionary, 4, 1500, true, completed), 70*60))
+	if fourPlayer.Probability <= Threshold || !hasBits(fourPlayer.Reason, UnlikelyLowman) {
+		t.Fatalf("4-player fresh probability = %v reason = %b, want UnlikelyLowman from the kept 4-player entry", fourPlayer.Probability, fourPlayer.Reason)
+	}
+}
+
+func TestTrioFreshInsurrectionPrimeUnderFifteenMinutesIsCaughtByDuration(t *testing.T) {
+	completed := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
+	instance := withDuration(newInstance(102, pantheonVersionInsurrectionPrimeRevolutionary, 3, 1500, true, completed), 10*60)
+
+	result, _ := applyHeuristic(instance)
+
+	if result.Probability <= Threshold || !hasBits(result.Reason, TooFast) {
+		t.Fatalf("10 minute trio fresh probability = %v reason = %b, want TooFast from the 15 minute duration floor", result.Probability, result.Reason)
+	}
+	if hasBits(result.Reason, TooFewPlayersFresh) || hasBits(result.Reason, UnlikelyLowman) {
+		t.Fatalf("10 minute trio fresh reason = %b, duration check must catch this without a lowman flag", result.Reason)
+	}
+}
+
+func TestCalusResplendentAndMorgethLowmanRulesAreUnchanged(t *testing.T) {
+	calusSolo, _ := applyHeuristic(newInstance(102, pantheonVersionCalusResplendent, 1, 1500, true, cleanDate))
+	calusDuo, _ := applyHeuristic(newInstance(102, pantheonVersionCalusResplendent, 2, 1500, true, cleanDate))
+	calusTrio, _ := applyHeuristic(newInstance(102, pantheonVersionCalusResplendent, 3, 1500, true, cleanDate))
+	morgethSolo, _ := applyHeuristic(newInstance(102, pantheonVersionMorgethSurpassing, 1, 1500, true, cleanDate))
+
+	if calusSolo.Probability < 0.99 || !hasBits(calusSolo.Reason, TooFewPlayersFresh) {
+		t.Fatalf("Calus solo fresh probability = %v reason = %b, want >= 0.99 with TooFewPlayersFresh", calusSolo.Probability, calusSolo.Reason)
+	}
+	if calusDuo.Probability <= Threshold || !hasBits(calusDuo.Reason, UnlikelyLowman) {
+		t.Fatalf("Calus duo fresh probability = %v reason = %b, want UnlikelyLowman", calusDuo.Probability, calusDuo.Reason)
+	}
+	if calusTrio.Probability <= Threshold || !hasBits(calusTrio.Reason, UnlikelyLowman) {
+		t.Fatalf("Calus trio fresh probability = %v reason = %b, want UnlikelyLowman", calusTrio.Probability, calusTrio.Reason)
+	}
+	if hasBits(morgethSolo.Reason, TooFewPlayersFresh) || hasBits(morgethSolo.Reason, UnlikelyLowman) {
+		t.Fatalf("Morgeth solo fresh reason = %b, finisher knock-off must not be lowman-flagged", morgethSolo.Reason)
+	}
+}
+
 func TestSoloPantheon2CheckpointIsNotImpossibleAfterTheReset(t *testing.T) {
 	before, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionCalusResplendent, 1, 80, false, beforePatch970), 200))
 	after, _ := applyHeuristic(withDuration(newInstance(102, pantheonVersionCalusResplendent, 1, 80, false, afterPatch970), 200))
