@@ -38,6 +38,14 @@ func main() {
 	defer flushSentry()
 	defer recoverSentry()
 
+	// DownloadManifest exits when the manifest has not changed, so a newly seeded seal is filled first
+	postgres.Wait()
+	if incomplete, err := sealCatalogIncomplete(context.Background()); err != nil {
+		logger.Warn("ERROR_CHECKING_SEAL_CATALOG", err, map[string]any{})
+	} else if incomplete {
+		saveSealCatalog(context.Background())
+	}
+
 	path := DownloadManifest(*out, *fromDisk, *force)
 	definitions, err := sql.Open("sqlite3", path)
 	if err != nil {
@@ -62,6 +70,8 @@ func main() {
 	go saveFeatDefinitions(ctx, &wg, definitions)
 
 	wg.Wait()
+
+	saveSealCatalog(ctx)
 }
 
 // sanitizeVersionForFilename replaces filesystem-unsafe characters in version strings
