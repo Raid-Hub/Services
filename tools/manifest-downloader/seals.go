@@ -2,34 +2,26 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"regexp"
-	"time"
+	"sync"
 
 	"raidhub/lib/database/postgres"
 	"raidhub/lib/utils/logging"
-	"raidhub/lib/web/bungie"
 
 	"github.com/lib/pq"
 )
 
-// The languages the website has its own text in.
-var sealLanguages = []string{"en", "es"}
-
 const legacyNodeName = "Legacy Titles"
 
-// The checklist the website draws already says an objective is completed.
-var completedSuffix = regexp.MustCompile(`(?i) (encounter )?completed$`)
-
 type displayProperties struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Icon        string `json:"icon"`
+	Name string `json:"name"`
+	Icon string `json:"icon"`
 }
 
 type presentationNode struct {
+	Hash                 uint32            `json:"hash"`
 	DisplayProperties    displayProperties `json:"displayProperties"`
 	ParentNodeHashes     []uint32          `json:"parentNodeHashes"`
 	CompletionRecordHash uint32            `json:"completionRecordHash"`
@@ -40,27 +32,16 @@ type presentationNode struct {
 	} `json:"children"`
 }
 
-type triumphRecord struct {
-	DisplayProperties displayProperties `json:"displayProperties"`
-	ObjectiveHashes   []uint32          `json:"objectiveHashes"`
-	IntervalInfo      struct {
-		IntervalObjectives []struct {
-			IntervalObjectiveHash uint32 `json:"intervalObjectiveHash"`
-		} `json:"intervalObjectives"`
-	} `json:"intervalInfo"`
+type titleRecord struct {
+	Hash      uint32 `json:"hash"`
 	TitleInfo struct {
 		TitlesByGender map[string]string `json:"titlesByGender"`
 	} `json:"titleInfo"`
 }
 
-type objectiveDefinition struct {
-	ProgressDescription string `json:"progressDescription"`
-}
-
 type sealManifest struct {
-	Nodes      map[uint32]presentationNode
-	Records    map[uint32]triumphRecord
-	Objectives map[uint32]objectiveDefinition
+	Nodes   map[uint32]presentationNode
+	Records map[uint32]titleRecord
 }
 
 type sealDefinition struct {
@@ -69,21 +50,13 @@ type sealDefinition struct {
 	RaidNodeHash uint32 // zero when Bungie has no triumph node for the raid
 }
 
-type triumph struct {
-	Hash        uint32            `json:"hash"`
-	Section     string            `json:"section"`
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Icon        string            `json:"icon"`
-	Objectives  map[uint32]string `json:"objectives"`
-}
-
 type sealEntry struct {
-	RecordHash uint32
-	Title      string
-	Icon       string
-	Legacy     bool
-	Triumphs   []triumph
+	RecordHash    uint32
+	Title         string
+	Icon          string
+	Legacy        bool
+	Triumphs      []int64
+	OtherTriumphs []int64
 }
 
 // isLegacy reads node names, so it needs the English manifest.
@@ -96,32 +69,8 @@ func (m sealManifest) isLegacy(nodeHash uint32) bool {
 	return false
 }
 
-func (m sealManifest) triumph(hash uint32, section string, language string) triumph {
-	record := m.Records[hash]
-	objectives := map[uint32]string{}
-	hashes := record.ObjectiveHashes
-	for _, interval := range record.IntervalInfo.IntervalObjectives {
-		hashes = append(hashes, interval.IntervalObjectiveHash)
-	}
-	for _, objective := range hashes {
-		label := m.Objectives[objective].ProgressDescription
-		if language == "en" {
-			label = completedSuffix.ReplaceAllString(label, "")
-		}
-		objectives[objective] = label
-	}
-	return triumph{
-		Hash:        hash,
-		Section:     section,
-		Name:        record.DisplayProperties.Name,
-		Description: record.DisplayProperties.Description,
-		Icon:        record.DisplayProperties.Icon,
-		Objectives:  objectives,
-	}
-}
-
-// entry is one seal in one language. Seal triumphs come first, then the raid's other triumphs.
-func (m sealManifest) entry(seal sealDefinition, language string, legacy bool) (sealEntry, error) {
+// entry splits a raid's triumphs into the ones in the seal and the others.
+func (m sealManifest) entry(seal sealDefinition) (sealEntry, error) {
 	node, ok := m.Nodes[seal.NodeHash]
 	if !ok {
 		return sealEntry{}, fmt.Errorf("presentation node %d is not in the manifest", seal.NodeHash)
@@ -132,61 +81,45 @@ func (m sealManifest) entry(seal sealDefinition, language string, legacy bool) (
 	}
 
 	result := sealEntry{
-		RecordHash: node.CompletionRecordHash,
-		Title:      title,
-		Icon:       node.DisplayProperties.Icon,
-		Legacy:     legacy,
-		Triumphs:   []triumph{},
+		RecordHash:    node.CompletionRecordHash,
+		Title:         title,
+		Icon:          node.DisplayProperties.Icon,
+		Legacy:        m.isLegacy(seal.NodeHash),
+		Triumphs:      []int64{},
+		OtherTriumphs: []int64{},
 	}
 	inSeal := map[uint32]bool{}
 	for _, child := range node.Children.Records {
 		inSeal[child.RecordHash] = true
-		result.Triumphs = append(result.Triumphs, m.triumph(child.RecordHash, "seal", language))
+		result.Triumphs = append(result.Triumphs, int64(child.RecordHash))
 	}
 	for _, child := range m.Nodes[seal.RaidNodeHash].Children.Records {
 		if !inSeal[child.RecordHash] {
-			result.Triumphs = append(result.Triumphs, m.triumph(child.RecordHash, "other", language))
+			result.OtherTriumphs = append(result.OtherTriumphs, int64(child.RecordHash))
 		}
 	}
 	return result, nil
 }
 
-func fetchDefinitions[T any](ctx context.Context, path string) (map[uint32]T, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.bungie.net"+path, nil)
+func readDefinitions[T any](ctx context.Context, definitions *sql.DB, table string, hash func(T) uint32) (map[uint32]T, error) {
+	rows, err := definitions.QueryContext(ctx, "SELECT json FROM "+table)
 	if err != nil {
 		return nil, err
 	}
-	response, err := (&http.Client{Timeout: 5 * time.Minute}).Do(request)
-	if err != nil {
-		return nil, err
+	defer rows.Close()
+	result := map[uint32]T{}
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var definition T
+		if err := json.Unmarshal(raw, &definition); err != nil {
+			return nil, err
+		}
+		result[hash(definition)] = definition
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %d for %s", response.StatusCode, path)
-	}
-	var definitions map[uint32]T
-	return definitions, json.NewDecoder(response.Body).Decode(&definitions)
-}
-
-func fetchSealManifest(ctx context.Context, paths map[string]string) (result sealManifest, err error) {
-	if result.Nodes, err = fetchDefinitions[presentationNode](ctx, paths["DestinyPresentationNodeDefinition"]); err != nil {
-		return
-	}
-	if result.Records, err = fetchDefinitions[triumphRecord](ctx, paths["DestinyRecordDefinition"]); err != nil {
-		return
-	}
-	result.Objectives, err = fetchDefinitions[objectiveDefinition](ctx, paths["DestinyObjectiveDefinition"])
-	return
-}
-
-// sealCatalogIncomplete is true after a seal is seeded and before any run has described it.
-func sealCatalogIncomplete(ctx context.Context) (bool, error) {
-	var incomplete bool
-	err := postgres.DB.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM definitions.seal_definition d
-		WHERE (SELECT COUNT(*) FROM definitions.seal_catalog c WHERE c.seal_key = d.key AND c.language = ANY($1)) < $2
-	)`, pq.Array(sealLanguages), len(sealLanguages)).Scan(&incomplete)
-	return incomplete, err
+	return result, rows.Err()
 }
 
 func listSealDefinitions(ctx context.Context) ([]sealDefinition, error) {
@@ -206,64 +139,49 @@ func listSealDefinitions(ctx context.Context) ([]sealDefinition, error) {
 	return seals, rows.Err()
 }
 
-func saveSealCatalog(ctx context.Context) {
+func saveSealDefinitions(ctx context.Context, wg *sync.WaitGroup, definitions *sql.DB) {
+	defer wg.Done()
+
 	seals, err := listSealDefinitions(ctx)
 	if err != nil {
 		logger.Warn("ERROR_LISTING_SEAL_DEFINITIONS", err, map[string]any{})
 		return
 	}
-	if len(seals) == 0 {
+
+	var manifest sealManifest
+	manifest.Nodes, err = readDefinitions(ctx, definitions, "DestinyPresentationNodeDefinition", func(n presentationNode) uint32 { return n.Hash })
+	if err != nil {
+		logger.Warn("ERROR_QUERYING_PRESENTATION_NODES", err, map[string]any{})
 		return
 	}
-	result, err := bungie.Client.GetDestinyManifest(ctx)
-	if err != nil || result.Data == nil {
-		logger.Warn("ERROR_GETTING_MANIFEST", err, map[string]any{})
+	manifest.Records, err = readDefinitions(ctx, definitions, "DestinyRecordDefinition", func(r titleRecord) uint32 { return r.Hash })
+	if err != nil {
+		logger.Warn("ERROR_QUERYING_RECORD_DEFINITIONS", err, map[string]any{})
 		return
 	}
 
 	count := 0
-	legacy := map[string]bool{}
-	// English is first, which is what decides legacy for every language.
-	for _, language := range sealLanguages {
-		manifest, err := fetchSealManifest(ctx, result.Data.JsonWorldComponentContentPaths[language])
+	for _, seal := range seals {
+		entry, err := manifest.entry(seal)
 		if err != nil {
-			logger.Warn("ERROR_FETCHING_SEAL_MANIFEST", err, map[string]any{"language": language})
-			return
+			logger.Warn("ERROR_BUILDING_SEAL", err, map[string]any{logging.NAME: seal.Key})
+			continue
 		}
-		for _, seal := range seals {
-			if language == "en" {
-				legacy[seal.Key] = manifest.isLegacy(seal.NodeHash)
-			}
-			entry, err := manifest.entry(seal, language, legacy[seal.Key])
-			if err != nil {
-				logger.Warn("ERROR_BUILDING_SEAL", err, map[string]any{logging.NAME: seal.Key, "language": language})
-				continue
-			}
-			triumphs, err := json.Marshal(entry.Triumphs)
-			if err != nil {
-				logger.Warn("ERROR_ENCODING_SEAL", err, map[string]any{logging.NAME: seal.Key})
-				continue
-			}
-			_, err = postgres.DB.ExecContext(ctx, `INSERT INTO definitions.seal_catalog
-				(seal_key, language, record_hash, title, icon_path, is_legacy, triumphs)
-				VALUES ($1, $2, $3::bigint, $4, $5, $6, $7::jsonb)
-				ON CONFLICT (seal_key, language) DO UPDATE SET
-				record_hash = EXCLUDED.record_hash,
-				title = EXCLUDED.title,
-				icon_path = EXCLUDED.icon_path,
-				is_legacy = EXCLUDED.is_legacy,
-				triumphs = EXCLUDED.triumphs`,
-				seal.Key, language, entry.RecordHash, entry.Title, entry.Icon, entry.Legacy, string(triumphs))
-			if err != nil {
-				logger.Warn("ERROR_SAVING_SEAL", err, map[string]any{logging.NAME: seal.Key})
-				continue
-			}
-			count++
+		_, err = postgres.DB.ExecContext(ctx, `UPDATE definitions.seal_definition SET
+			record_hash = $2::bigint, title = $3, icon_path = $4, is_legacy = $5,
+			triumph_hashes = $6, other_triumph_hashes = $7
+			WHERE key = $1`,
+			seal.Key, entry.RecordHash, entry.Title, entry.Icon, entry.Legacy,
+			pq.Array(entry.Triumphs), pq.Array(entry.OtherTriumphs))
+		if err != nil {
+			logger.Warn("ERROR_SAVING_SEAL", err, map[string]any{logging.NAME: seal.Key})
+			continue
 		}
+		count++
 	}
 
 	logger.Info("DEFINITIONS_SAVED", map[string]any{
-		logging.TABLE:  "seal_catalog",
+		logging.TABLE:  "seal_definition",
 		logging.STATUS: "complete",
 		logging.COUNT:  count,
 	})

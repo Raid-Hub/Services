@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -16,11 +17,8 @@ func sealFixture(t *testing.T) sealManifest {
 			"4": {"completionRecordHash": 10}
 		},
 		"Records": {
-			"10": {"titleInfo": {"titlesByGender": {"Male": "Godslayer"}}},
-			"11": {"objectiveHashes": [20]},
-			"12": {}
-		},
-		"Objectives": {"20": {"progressDescription": "Abyss encounter completed"}}
+			"10": {"titleInfo": {"titlesByGender": {"Male": "Godslayer"}}}
+		}
 	}`), &manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -29,16 +27,12 @@ func sealFixture(t *testing.T) sealManifest {
 }
 
 func TestSealEntryListsARaidTriumphOnceUnderTheSeal(t *testing.T) {
-	entry, err := sealFixture(t).entry(sealDefinition{Key: "k", NodeHash: 2, RaidNodeHash: 3}, "en", false)
+	entry, err := sealFixture(t).entry(sealDefinition{Key: "k", NodeHash: 2, RaidNodeHash: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, item := range entry.Triumphs {
-		got = append(got, item.Section)
-	}
-	if len(got) != 2 || got[0] != "seal" || got[1] != "other" || entry.Triumphs[1].Hash != 12 {
-		t.Errorf("got %v", entry.Triumphs)
+	if !slices.Equal(entry.Triumphs, []int64{11}) || !slices.Equal(entry.OtherTriumphs, []int64{12}) {
+		t.Errorf("seal %v, other %v", entry.Triumphs, entry.OtherTriumphs)
 	}
 }
 
@@ -46,15 +40,5 @@ func TestSealUnderLegacyTitlesIsLegacy(t *testing.T) {
 	manifest := sealFixture(t)
 	if !manifest.isLegacy(2) || manifest.isLegacy(4) {
 		t.Errorf("legacy: node 2 = %v, node 4 = %v", manifest.isLegacy(2), manifest.isLegacy(4))
-	}
-}
-
-func TestOnlyEnglishObjectiveLabelsAreShortened(t *testing.T) {
-	manifest := sealFixture(t)
-	if got := manifest.triumph(11, "seal", "en").Objectives[20]; got != "Abyss" {
-		t.Errorf("en label %q", got)
-	}
-	if got := manifest.triumph(11, "seal", "es").Objectives[20]; got != "Abyss encounter completed" {
-		t.Errorf("es label %q", got)
 	}
 }
