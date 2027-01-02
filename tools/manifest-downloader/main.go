@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 )
 
 var logger = logging.NewLogger("manifest-downloader")
@@ -47,7 +47,7 @@ func main() {
 	}
 
 	path := DownloadManifest(*out, *fromDisk, *force)
-	definitions, err := sql.Open("sqlite3", path)
+	definitions, err := sql.Open("sqlite", path)
 	if err != nil {
 		logger.Warn("ERROR_OPENING_SQLITE_DATABASE", err, map[string]any{})
 	}
