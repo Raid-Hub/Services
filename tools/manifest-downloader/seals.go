@@ -122,6 +122,13 @@ func readDefinitions[T any](ctx context.Context, definitions *sql.DB, table stri
 	return result, rows.Err()
 }
 
+// sealsUnfilled is true after a seal is added and before any run has described it.
+func sealsUnfilled(ctx context.Context) (bool, error) {
+	var unfilled bool
+	err := postgres.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM definitions.seal_definition WHERE record_hash IS NULL)`).Scan(&unfilled)
+	return unfilled, err
+}
+
 func listSealDefinitions(ctx context.Context) ([]sealDefinition, error) {
 	rows, err := postgres.DB.QueryContext(ctx, `SELECT key, node_hash, COALESCE(raid_node_hash, 0) FROM definitions.seal_definition`)
 	if err != nil {

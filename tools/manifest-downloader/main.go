@@ -38,6 +38,14 @@ func main() {
 	defer flushSentry()
 	defer recoverSentry()
 
+	// An unchanged manifest is skipped, which would leave a new seal empty until Bungie's next release
+	postgres.Wait()
+	if unfilled, err := sealsUnfilled(context.Background()); err != nil {
+		logger.Warn("ERROR_CHECKING_SEAL_DEFINITIONS", err, map[string]any{})
+	} else if unfilled {
+		*force = true
+	}
+
 	path := DownloadManifest(*out, *fromDisk, *force)
 	definitions, err := sql.Open("sqlite3", path)
 	if err != nil {
